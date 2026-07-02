@@ -12,7 +12,7 @@ import (
 func newTestClient(t *testing.T, h http.HandlerFunc) (*Client, *httptest.Server) {
 	t.Helper()
 	srv := httptest.NewServer(h)
-	c, err := NewClient(srv.URL, "tok")
+	c, err := NewClient(srv.URL, srv.URL, "tok")
 	if err != nil {
 		t.Fatal(err)
 	}

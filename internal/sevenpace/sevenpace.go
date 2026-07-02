@@ -9,6 +9,12 @@
 // configured in 7pace Timetracker settings; without it the API returns HTTP 403
 // "ServiceAccountNotSet". The base URL comes from configuration
 // (config.SevenPaceBaseURL), which honors the SEVENPACE_API_BASE override.
+//
+// Creating a worklog (CreateWorkLog) uses a second, separate base URL
+// (config.SevenPaceRestBaseURL, SEVENPACE_REST_BASE) since 7pace's write
+// capability lives on its main REST API, not the read-only Reporting OData
+// API above. That REST base/endpoint shape is a best-effort default, not
+// verified against a live 7pace account — see CreateWorkLog's doc comment.
 package sevenpace
 
 import (
@@ -16,6 +22,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/rangertaha/ado-mcp/internal/client"
 )
@@ -31,21 +38,27 @@ const (
 	entityBudgets           = "budgets"           // budgets
 )
 
-// Client wraps the REST client for the 7pace OData API.
+// Client wraps the REST clients for the 7pace OData (read) and REST (write)
+// APIs.
 type Client struct {
-	c *client.Client
+	c    *client.Client // read-only OData Reporting API
+	rest *client.Client // write-capable REST API (see package doc)
 }
 
-// NewClient builds a 7pace client for the given OData API base URL and bearer
-// token.
-func NewClient(baseURL, token string, opts ...client.Option) (*Client, error) {
+// NewClient builds a 7pace client for the given OData (read) and REST
+// (write) API base URLs and bearer token.
+func NewClient(odataBaseURL, restBaseURL, token string, opts ...client.Option) (*Client, error) {
 	auth := client.NewBearerAuthorizer(token)
 	base := append([]client.Option{client.WithUserAgent("ado-mcp")}, opts...)
-	c, err := client.New(baseURL, auth, base...)
+	c, err := client.New(odataBaseURL, auth, base...)
 	if err != nil {
-		return nil, fmt.Errorf("creating 7pace client: %w", err)
+		return nil, fmt.Errorf("creating 7pace OData client: %w", err)
 	}
-	return &Client{c: c}, nil
+	rest, err := client.New(restBaseURL, auth, base...)
+	if err != nil {
+		return nil, fmt.Errorf("creating 7pace REST client: %w", err)
+	}
+	return &Client{c: c, rest: rest}, nil
 }
 
 // Record is a single OData entity returned by the Reporting API. Field names
@@ -106,4 +119,32 @@ func (c *Client) QueryRaw(ctx context.Context, path string, opts url.Values) (st
 		return "", err
 	}
 	return raw.String(), nil
+}
+
+// CreateWorkLog creates a new worklog entry via the write-capable REST API
+// (a different base URL from every other method on Client, which use the
+// read-only OData Reporting API — see the package doc comment). workItemID
+// optionally links the worklog to an Azure DevOps work item; zero means
+// unlinked (some 7pace configurations require one, in which case this call
+// fails without it).
+//
+// This endpoint path and request/response shape are a best-effort guess
+// (POST {SevenPaceRestBaseURL}/workLogs with a timestamp/length/comment/
+// workItemId body), not verified against a live 7pace account. If it
+// fails, check SEVENPACE_REST_BASE and the returned error body against
+// 7pace's actual REST API documentation for your account's version.
+func (c *Client) CreateWorkLog(ctx context.Context, timestamp time.Time, lengthSeconds int, comment string, workItemID int) (Record, error) {
+	body := map[string]any{
+		"timestamp": timestamp.UTC().Format(time.RFC3339),
+		"length":    lengthSeconds,
+		"comment":   comment,
+	}
+	if workItemID > 0 {
+		body["workItemId"] = workItemID
+	}
+	var out Record
+	if err := c.rest.PostJSON(ctx, "/workLogs", nil, body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

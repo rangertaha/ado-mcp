@@ -20,7 +20,7 @@ func integrationClient(t *testing.T) *Client {
 	if err != nil || !cfg.SevenPaceEnabled() {
 		t.Skip("7pace not configured; skipping integration test")
 	}
-	c, err := NewClient(cfg.SevenPaceBaseURL(), cfg.SevenPaceToken)
+	c, err := NewClient(cfg.SevenPaceBaseURL(), cfg.SevenPaceRestBaseURL(), cfg.SevenPaceToken)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

@@ -4,16 +4,19 @@ package sevenpace
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rangertaha/ado-mcp/internal/server"
 )
 
-// Register adds the 7pace Timetracker toolset. The 7pace Reporting OData API is
-// read-only (and requires a Service Account configured in 7pace settings), so
-// all tools here are reads.
+// Register adds the 7pace Timetracker toolset. Most tools read the 7pace
+// Reporting OData API (read-only, and requires a Service Account configured
+// in 7pace settings); sevenpace_create_worklog is the one write tool, using
+// a separate, best-effort REST API integration (see the package doc).
 func Register(s *server.Server, c *Client) {
 	s.NoteToolset(Name)
 
@@ -46,6 +49,13 @@ func Register(s *server.Server, c *Client) {
 		Title:       "Query 7pace OData",
 		Description: "Run a raw GET against the 7pace Reporting OData API and return the response body. Use for entity sets or options not covered by the other tools, or path \"$metadata\" to inspect the schema. Entity sets include workLogsOnly, workLogsWorkItems, workItems, budgets.",
 	}, c.query)
+
+	server.Register(s, server.ToolDef{
+		Name:        "sevenpace_create_worklog",
+		Title:       "Create worklog",
+		Description: "Create a new 7pace worklog entry (timestamp, length in seconds, comment, and an optional linked work item ID). Uses 7pace's write REST API, a separate integration from the read-only OData tools above and not verified against a live account -- if it fails, check the SEVENPACE_REST_BASE override.",
+		Write:       true,
+	}, c.createWorkLog)
 }
 
 // --- Inputs / outputs ---
@@ -73,6 +83,14 @@ type QueryInput struct {
 // QueryOutput wraps a raw OData response body.
 type QueryOutput struct {
 	Body string `json:"body" jsonschema:"the raw response body"`
+}
+
+// CreateWorkLogInput describes a new 7pace worklog entry.
+type CreateWorkLogInput struct {
+	Timestamp     string `json:"timestamp" jsonschema:"when the tracked time started, RFC3339 (e.g. 2026-01-01T09:00:00Z)"`
+	LengthSeconds int    `json:"lengthSeconds" jsonschema:"duration of the worklog, in seconds"`
+	Comment       string `json:"comment,omitempty" jsonschema:"worklog description/note text (optional)"`
+	WorkItemID    int    `json:"workItemId,omitempty" jsonschema:"linked Azure DevOps work item ID (optional; some 7pace configurations require one)"`
 }
 
 // --- Handlers ---
@@ -116,4 +134,13 @@ func (c *Client) query(ctx context.Context, _ *mcp.CallToolRequest, in QueryInpu
 		return nil, nil, err
 	}
 	return nil, &QueryOutput{Body: body}, nil
+}
+
+func (c *Client) createWorkLog(ctx context.Context, _ *mcp.CallToolRequest, in CreateWorkLogInput) (*mcp.CallToolResult, Record, error) {
+	ts, err := time.Parse(time.RFC3339, in.Timestamp)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parsing timestamp: %w", err)
+	}
+	out, err := c.CreateWorkLog(ctx, ts, in.LengthSeconds, in.Comment, in.WorkItemID)
+	return nil, out, err
 }

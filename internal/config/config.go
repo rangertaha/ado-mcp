@@ -23,15 +23,16 @@ const appName = "ado-mcp"
 
 // Environment variable names recognised by the server.
 const (
-	EnvOrgURL         = "ADO_ORG_URL"        // e.g. https://dev.azure.com/myorg
-	EnvPAT            = "ADO_PAT"            // Azure DevOps Personal Access Token
-	EnvSevenPaceOrg   = "SEVENPACE_ORG"      // 7pace account name (builds the timehub URL)
-	EnvSevenPaceToken = "SEVENPACE_TOKEN"    // 7pace bearer token
-	EnvSevenPaceBase  = "SEVENPACE_API_BASE" // full 7pace API base URL override
-	EnvToolsets       = "ADO_TOOLSETS"       // comma-separated toolset names, or "all"
-	EnvReadOnly       = "ADO_READONLY"       // "true" disables all write tools
-	EnvHome           = "ADO_MCP_HOME"       // overrides the application home directory
-	EnvCacheTTL       = "ADO_CACHE_TTL"      // GET response cache lifetime, e.g. "30s"; "0" or "off" disables
+	EnvOrgURL            = "ADO_ORG_URL"         // e.g. https://dev.azure.com/myorg
+	EnvPAT               = "ADO_PAT"             // Azure DevOps Personal Access Token
+	EnvSevenPaceOrg      = "SEVENPACE_ORG"       // 7pace account name (builds the timehub URL)
+	EnvSevenPaceToken    = "SEVENPACE_TOKEN"     // 7pace bearer token
+	EnvSevenPaceBase     = "SEVENPACE_API_BASE"  // full 7pace OData (read) API base URL override
+	EnvSevenPaceRestBase = "SEVENPACE_REST_BASE" // full 7pace REST (write) API base URL override
+	EnvToolsets          = "ADO_TOOLSETS"        // comma-separated toolset names, or "all"
+	EnvReadOnly          = "ADO_READONLY"        // "true" disables all write tools
+	EnvHome              = "ADO_MCP_HOME"        // overrides the application home directory
+	EnvCacheTTL          = "ADO_CACHE_TTL"       // GET response cache lifetime, e.g. "30s"; "0" or "off" disables
 )
 
 // defaultCacheTTL is how long GET responses are cached when ADO_CACHE_TTL is
@@ -61,10 +62,16 @@ type Config struct {
 	// SevenPaceToken is the 7pace bearer token. Empty disables 7pace tools.
 	SevenPaceToken string
 
-	// SevenPaceBase, when set, is the full 7pace API base URL (e.g.
-	// "https://myorg.timehub.7pace.com/api/odata/v3.2"). Overrides the URL
-	// derived from SevenPaceOrg.
+	// SevenPaceBase, when set, is the full 7pace OData (read) API base URL
+	// (e.g. "https://myorg.timehub.7pace.com/api/odata/v3.2"). Overrides the
+	// URL derived from SevenPaceOrg.
 	SevenPaceBase string
+
+	// SevenPaceRestBase, when set, is the full 7pace REST (write) API base
+	// URL. Overrides the URL derived from SevenPaceOrg. The write API is a
+	// separate product surface from the read-only OData Reporting API, so
+	// this is a distinct override from SevenPaceBase.
+	SevenPaceRestBase string
 
 	// Toolsets is the set of enabled toolset names. A nil/empty set means "all".
 	Toolsets []string
@@ -147,6 +154,19 @@ func (c *Config) SevenPaceBaseURL() string {
 	return fmt.Sprintf("https://%s.timehub.7pace.com/api/odata/%s", c.SevenPaceOrg, sevenPaceODataVersion)
 }
 
+// SevenPaceRestBaseURL returns the 7pace write-capable REST API base URL:
+// the explicit SEVENPACE_REST_BASE override if set, otherwise a best-effort
+// URL derived from the account name. Unlike the OData Reporting API (read
+// only, verified against this codebase's existing integration), the exact
+// path/shape of 7pace's write API has not been verified against a live
+// account — if this default is wrong, set SEVENPACE_REST_BASE explicitly.
+func (c *Config) SevenPaceRestBaseURL() string {
+	if c.SevenPaceRestBase != "" {
+		return strings.TrimRight(c.SevenPaceRestBase, "/")
+	}
+	return fmt.Sprintf("https://%s.timehub.7pace.com/api/rest", c.SevenPaceOrg)
+}
+
 // AllToolsets reports whether every toolset should be enabled.
 func (c *Config) AllToolsets() bool {
 	if len(c.Toolsets) == 0 {
@@ -178,14 +198,15 @@ func (c *Config) ToolsetEnabled(name string) bool {
 // be fixed in one pass.
 func Load() (*Config, error) {
 	cfg := &Config{
-		OrgURL:         strings.TrimRight(strings.TrimSpace(os.Getenv(EnvOrgURL)), "/"),
-		PAT:            strings.TrimSpace(os.Getenv(EnvPAT)),
-		SevenPaceOrg:   strings.TrimSpace(os.Getenv(EnvSevenPaceOrg)),
-		SevenPaceToken: strings.TrimSpace(os.Getenv(EnvSevenPaceToken)),
-		SevenPaceBase:  strings.TrimSpace(os.Getenv(EnvSevenPaceBase)),
-		Toolsets:       splitList(os.Getenv(EnvToolsets)),
-		ReadOnly:       isTruthy(os.Getenv(EnvReadOnly)),
-		CacheTTL:       defaultCacheTTL,
+		OrgURL:            strings.TrimRight(strings.TrimSpace(os.Getenv(EnvOrgURL)), "/"),
+		PAT:               strings.TrimSpace(os.Getenv(EnvPAT)),
+		SevenPaceOrg:      strings.TrimSpace(os.Getenv(EnvSevenPaceOrg)),
+		SevenPaceToken:    strings.TrimSpace(os.Getenv(EnvSevenPaceToken)),
+		SevenPaceBase:     strings.TrimSpace(os.Getenv(EnvSevenPaceBase)),
+		SevenPaceRestBase: strings.TrimSpace(os.Getenv(EnvSevenPaceRestBase)),
+		Toolsets:          splitList(os.Getenv(EnvToolsets)),
+		ReadOnly:          isTruthy(os.Getenv(EnvReadOnly)),
+		CacheTTL:          defaultCacheTTL,
 	}
 
 	var errs []error

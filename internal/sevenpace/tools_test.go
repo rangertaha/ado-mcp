@@ -19,8 +19,8 @@ func TestRegister_AddsToolsAndToolset(t *testing.T) {
 	s := server.New("test", "v0", false)
 	Register(s, c)
 
-	if got := s.ToolCount(); got != 5 {
-		t.Errorf("ToolCount = %d, want 5", got)
+	if got := s.ToolCount(); got != 6 {
+		t.Errorf("ToolCount = %d, want 6", got)
 	}
 	ts := s.Toolsets()
 	if len(ts) != 1 || ts[0] != Name {

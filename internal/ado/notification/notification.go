@@ -44,22 +44,20 @@ type EventType struct {
 
 // --- Notification operations ---
 
-// ListSubscriptions returns the notification subscriptions for the organization,
-// optionally filtered by target identity, publisher, subscriber, or including
-// subscriptions the subscriber is not able to see directly.
-func (s *service) ListSubscriptions(ctx context.Context, targetID, publisherID, subscriberID string, includeUnavailable bool) ([]NotificationSubscription, error) {
+// ListSubscriptions returns the notification subscriptions for the
+// organization, optionally filtered by target identity.
+//
+// The real "Subscriptions - List" endpoint's only documented query
+// parameters are targetId, ids, and queryFlags — publisherId, subscriberId,
+// and includeUnavailable are not supported on this GET endpoint (publisher/
+// subscriber-based filtering requires the separate POST
+// /_apis/notification/subscriptionsquery endpoint with a request body, not
+// implemented here); removed rather than left as dead, silently-ignored
+// params (found by review).
+func (s *service) ListSubscriptions(ctx context.Context, targetID string) ([]NotificationSubscription, error) {
 	q := url.Values{}
 	if targetID != "" {
 		q.Set("targetId", targetID)
-	}
-	if publisherID != "" {
-		q.Set("publisherId", publisherID)
-	}
-	if subscriberID != "" {
-		q.Set("subscriberId", subscriberID)
-	}
-	if includeUnavailable {
-		q.Set("includeUnavailable", "true")
 	}
 	var out client.List[NotificationSubscription]
 	if err := s.c.Org.GetJSON(ctx, "/_apis/notification/subscriptions", q, &out); err != nil {

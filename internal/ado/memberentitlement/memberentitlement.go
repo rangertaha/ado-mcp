@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"strconv"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
 )
@@ -60,18 +59,17 @@ type GroupEntitlement struct {
 
 // --- Member entitlement operations ---
 
-// ListUsers returns a page of user entitlements for the organization, optionally
-// filtered and paged via filter/top/skip/continuationToken.
-func (s *service) ListUsers(ctx context.Context, filter string, top, skip int, continuationToken string) (*UserEntitlementList, error) {
+// ListUsers returns a page of user entitlements for the organization,
+// optionally filtered via filter and paged via continuationToken.
+//
+// This api-version (7.1-preview.3) does not support $top/$skip — its only
+// query parameters are continuationToken, select, and $filter; top/skip
+// were previously sent as dead, silently-ignored params (found by review);
+// removed rather than left as non-functional filters.
+func (s *service) ListUsers(ctx context.Context, filter, continuationToken string) (*UserEntitlementList, error) {
 	q := url.Values{}
 	if filter != "" {
 		q.Set("$filter", filter)
-	}
-	if top > 0 {
-		q.Set("$top", strconv.Itoa(top))
-	}
-	if skip > 0 {
-		q.Set("$skip", strconv.Itoa(skip))
 	}
 	if continuationToken != "" {
 		q.Set("continuationToken", continuationToken)
@@ -93,23 +91,17 @@ func (s *service) GetUser(ctx context.Context, userID string) (*UserEntitlement,
 	return &out, nil
 }
 
-// ListGroups returns the group entitlements for the organization, optionally
-// filtered and paged via filter/top/skip. Depending on the API version the
-// endpoint returns either a bare array or an envelope ({"members":[...]} or
-// {"value":[...]}); this handles all three.
-func (s *service) ListGroups(ctx context.Context, filter string, top, skip int) ([]GroupEntitlement, error) {
-	q := url.Values{}
-	if filter != "" {
-		q.Set("$filter", filter)
-	}
-	if top > 0 {
-		q.Set("$top", strconv.Itoa(top))
-	}
-	if skip > 0 {
-		q.Set("$skip", strconv.Itoa(skip))
-	}
+// ListGroups returns the group entitlements for the organization. Depending
+// on the API version the endpoint returns either a bare array or an
+// envelope ({"members":[...]} or {"value":[...]}); this handles all three.
+//
+// The real endpoint has no query parameters at all (confirmed against
+// every documented API version) — filter/top/skip were previously sent as
+// dead, silently-ignored params (found by review); removed entirely rather
+// than left as a non-functional filtering feature.
+func (s *service) ListGroups(ctx context.Context) ([]GroupEntitlement, error) {
 	var raw json.RawMessage
-	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/groupentitlements", q, &raw, groupAPIVersion); err != nil {
+	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/groupentitlements", nil, &raw, groupAPIVersion); err != nil {
 		return nil, err
 	}
 	// Try a bare array first, then the common envelopes.

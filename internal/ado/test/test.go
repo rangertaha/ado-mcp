@@ -160,8 +160,14 @@ func (s *service) ListTestCases(ctx context.Context, project string, planID, sui
 }
 
 // ListRuns lists the test runs in a project, optionally restricted to a test
-// plan, filtered by automated status or state, and paged via top/skip.
-func (s *service) ListRuns(ctx context.Context, project string, planID int, includeRunDetails, automated bool, state string, top, skip int) ([]TestRun, error) {
+// plan and filtered by automated status.
+//
+// The real "Test Runs - List" endpoint's only documented query parameters
+// are automated, buildUri, includeRunDetails, owner, planId, and tmiRunId —
+// state, $top, and $skip are not supported and were previously sent as
+// dead, silently-ignored params (found by review); removed rather than left
+// as non-functional filters.
+func (s *service) ListRuns(ctx context.Context, project string, planID int, includeRunDetails, automated bool) ([]TestRun, error) {
 	q := url.Values{}
 	if planID > 0 {
 		q.Set("planId", strconv.Itoa(planID))
@@ -171,15 +177,6 @@ func (s *service) ListRuns(ctx context.Context, project string, planID int, incl
 	}
 	if automated {
 		q.Set("automated", "true")
-	}
-	if state != "" {
-		q.Set("state", state)
-	}
-	if top > 0 {
-		q.Set("$top", strconv.Itoa(top))
-	}
-	if skip > 0 {
-		q.Set("$skip", strconv.Itoa(skip))
 	}
 	var out client.List[TestRun]
 	path := fmt.Sprintf("/%s/_apis/test/runs", url.PathEscape(project))

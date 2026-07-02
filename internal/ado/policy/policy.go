@@ -56,15 +56,17 @@ type PolicyEvaluationRecord struct {
 // --- Operations ---
 
 // ListConfigurations returns the policy configurations for a project,
-// optionally filtered by repository, ref name, or policy type ID.
-func (s *service) ListConfigurations(ctx context.Context, project, repositoryID, refName, policyType string) ([]PolicyConfiguration, error) {
+// optionally filtered by policy type ID.
+//
+// The real "Policy Configurations - List" endpoint's only documented query
+// parameters are $top, continuationToken, policyType, and scope —
+// repositoryId and refName are not supported on this endpoint (repo/ref
+// scoped policy lookup requires the separate
+// /_apis/git/policy/configurations endpoint, not implemented here);
+// removed rather than left as dead, silently-ignored params (confirmed
+// live: both had zero effect on the returned results).
+func (s *service) ListConfigurations(ctx context.Context, project, policyType string) ([]PolicyConfiguration, error) {
 	q := url.Values{}
-	if repositoryID != "" {
-		q.Set("repositoryId", repositoryID)
-	}
-	if refName != "" {
-		q.Set("refName", refName)
-	}
 	if policyType != "" {
 		q.Set("policyType", policyType)
 	}

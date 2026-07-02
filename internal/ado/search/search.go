@@ -55,27 +55,30 @@ func splitCSV(s string) []string {
 	return out
 }
 
-// newRequest builds a search request body, defaulting top to 50, scoping to
-// the given project(s) when supplied (comma-separated for multiple), merging
-// in any extra filters (each also comma-separated for multiple values; empty
-// values are skipped), and optionally sorting by orderByField (descending
-// when orderByDescending is set) and/or requesting facet counts.
-func newRequest(searchText, project string, top, skip int, extra map[string]string, orderByField string, orderByDescending, includeFacets bool) searchRequest {
+// newRequest builds a search request body, defaulting top to 50, merging in
+// the given filters (each comma-separated for multiple values, OR'd by
+// Azure DevOps Search; empty values are skipped), and optionally sorting by
+// orderByField (descending when orderByDescending is set) and/or requesting
+// facet counts.
+//
+// The caller supplies the project filter under its own filters entry rather
+// than as a separate parameter, because the correct filter key differs by
+// endpoint: code and wiki search use "Project", but work item search uses
+// "System.TeamProject" — a bug found by review where a shared "Project" key
+// silently broke project-scoping for search_work_items.
+func newRequest(searchText string, top, skip int, filters map[string]string, orderByField string, orderByDescending, includeFacets bool) searchRequest {
 	if top <= 0 {
 		top = 50
 	}
 	req := searchRequest{SearchText: searchText, Top: top, Skip: skip, IncludeFacets: includeFacets}
-	filters := map[string][]string{}
-	if vs := splitCSV(project); len(vs) > 0 {
-		filters["Project"] = vs
-	}
-	for k, v := range extra {
+	f := map[string][]string{}
+	for k, v := range filters {
 		if vs := splitCSV(v); len(vs) > 0 {
-			filters[k] = vs
+			f[k] = vs
 		}
 	}
-	if len(filters) > 0 {
-		req.Filters = filters
+	if len(f) > 0 {
+		req.Filters = f
 	}
 	if orderByField != "" {
 		sortOrder := "ASC"
@@ -117,7 +120,8 @@ type WikiSearchResponse struct {
 // optionally adds faceted result counts (e.g. by project, repository, or
 // path).
 func (s *service) SearchCode(ctx context.Context, searchText, project, repository, path, branch string, top, skip int, orderByField string, orderByDescending, includeFacets bool) (*CodeSearchResponse, error) {
-	body := newRequest(searchText, project, top, skip, map[string]string{
+	body := newRequest(searchText, top, skip, map[string]string{
+		"Project":    project,
 		"Repository": repository,
 		"Path":       path,
 		"Branch":     branch,
@@ -138,7 +142,8 @@ func (s *service) SearchCode(ctx context.Context, searchText, project, repositor
 // "system.id" or "system.changeddate"), descending when orderByDescending is
 // set; includeFacets optionally adds faceted result counts.
 func (s *service) SearchWorkItems(ctx context.Context, searchText, project, workItemType, state, assignedTo, areaPath string, top, skip int, orderByField string, orderByDescending, includeFacets bool) (*WorkItemSearchResponse, error) {
-	body := newRequest(searchText, project, top, skip, map[string]string{
+	body := newRequest(searchText, top, skip, map[string]string{
+		"System.TeamProject":  project,
 		"System.WorkItemType": workItemType,
 		"System.State":        state,
 		"System.AssignedTo":   assignedTo,
@@ -160,8 +165,9 @@ func (s *service) SearchWorkItems(ctx context.Context, searchText, project, work
 // includeFacets optionally adds faceted result counts (e.g. by project or
 // wiki).
 func (s *service) SearchWiki(ctx context.Context, searchText, project, wiki string, top, skip int, orderByField string, orderByDescending, includeFacets bool) (*WikiSearchResponse, error) {
-	body := newRequest(searchText, project, top, skip, map[string]string{
-		"Wiki": wiki,
+	body := newRequest(searchText, top, skip, map[string]string{
+		"Project": project,
+		"Wiki":    wiki,
 	}, orderByField, orderByDescending, includeFacets)
 	var out WikiSearchResponse
 	if err := s.c.Search.PostJSONVersion(ctx, "/_apis/search/wikisearchresults", body, &out, "7.1-preview.1"); err != nil {

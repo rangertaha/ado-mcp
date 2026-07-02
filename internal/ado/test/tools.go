@@ -24,7 +24,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "test_list_cases", Title: "List test cases",
 		Description: "List the test cases in a test suite."}, svc.listTestCases)
 	server.Register(s, server.ToolDef{Name: "test_list_runs", Title: "List test runs",
-		Description: "List the test runs in a project, optionally restricted to a test plan, filtered by automated status or state, and paged via top/skip."}, svc.listRuns)
+		Description: "List the test runs in a project, optionally restricted to a test plan and filtered by automated status."}, svc.listRuns)
 	server.Register(s, server.ToolDef{Name: "test_get_run", Title: "Get test run",
 		Description: "Get a single test run by ID."}, svc.getRun)
 	server.Register(s, server.ToolDef{Name: "test_list_results", Title: "List test results",
@@ -99,19 +99,16 @@ func (s *service) listTestCases(ctx context.Context, _ *mcp.CallToolRequest, in 
 	return nil, server.List(out), err
 }
 
-// ListRunsInput selects a project and optionally filters/limits the test runs.
+// ListRunsInput selects a project and optionally filters the test runs.
 type ListRunsInput struct {
 	Project           string `json:"project" jsonschema:"project name or ID"`
 	PlanID            int    `json:"planId,omitempty" jsonschema:"restrict to test runs for this test plan ID (optional)"`
 	IncludeRunDetails bool   `json:"includeRunDetails,omitempty" jsonschema:"include additional run details (optional)"`
 	Automated         bool   `json:"automated,omitempty" jsonschema:"restrict to automated test runs (optional)"`
-	State             string `json:"state,omitempty" jsonschema:"filter by run state, e.g. InProgress, Completed, Aborted (optional)"`
-	Top               int    `json:"top,omitempty" jsonschema:"maximum number of test runs (optional)"`
-	Skip              int    `json:"skip,omitempty" jsonschema:"number of test runs to skip, for paging (optional)"`
 }
 
 func (s *service) listRuns(ctx context.Context, _ *mcp.CallToolRequest, in ListRunsInput) (*mcp.CallToolResult, server.ListResult[TestRun], error) {
-	out, err := s.ListRuns(ctx, in.Project, in.PlanID, in.IncludeRunDetails, in.Automated, in.State, in.Top, in.Skip)
+	out, err := s.ListRuns(ctx, in.Project, in.PlanID, in.IncludeRunDetails, in.Automated)
 	return nil, server.List(out), err
 }
 

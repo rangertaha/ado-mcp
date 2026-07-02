@@ -325,7 +325,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `test_list_plans`: List the test plans in a project.
 - `test_list_points`: List the test points (one per test case + configuration combination) in a suite.
 - `test_list_results`: List the results for a test run, with paging via top/skip and optional details to include (e.g. Iterations, WorkItems).
-- `test_list_runs`: List the test runs in a project, optionally restricted to a test plan, filtered by automated status or state, and paged via top/skip.
+- `test_list_runs`: List the test runs in a project, optionally restricted to a test plan and filtered by automated status.
 - `test_list_suites`: List the test suites in a test plan.
 - `test_remove_suite_cases` **[write]**: Remove test cases from a test suite.
 - `test_update_configuration` **[write]**: Update a test configuration.
@@ -340,7 +340,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `boards_list_backlogs`: List the backlog levels configured for a team.
 - `boards_list_board_charts`: List the charts available for a board.
 - `boards_list_boards`: List the boards available to a team.
-- `boards_list_iterations`: List the iterations (sprints) assigned to a team, optionally filtered by timeframe (current, past, or future).
+- `boards_list_iterations`: List the iterations (sprints) assigned to a team, optionally filtered by timeframe. Only "current" is actually honored by Azure DevOps today; other values are accepted but have no filtering effect.
 
 ### artifacts
 - `artifacts_get_feed`: Get a single packaging feed by its ID or name.
@@ -425,7 +425,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `policy_create_configuration` **[write]**: Create a new policy configuration within a project.
 - `policy_delete_configuration` **[write]**: Delete a policy configuration from a project.
 - `policy_get_configuration`: Get a single policy configuration by its ID.
-- `policy_list_configurations`: List the policy configurations for a project, optionally filtered by repository, ref name, or policy type.
+- `policy_list_configurations`: List the policy configurations for a project, optionally filtered by policy type.
 - `policy_list_evaluations`: List the policy evaluation results (pass/fail status of each required policy) for a pull request.
 - `policy_list_types`: List the policy types available within a project.
 - `policy_update_configuration` **[write]**: Update an existing policy configuration within a project from a raw body (isEnabled, isBlocking, type, settings, etc.).
@@ -451,15 +451,15 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 
 ### entitlement
 - `entitlement_get_user`: Get the access-level entitlement for a single user by entitlement id.
-- `entitlement_list_groups`: List group entitlements (licensing rules) for the organization, optionally filtered ($filter) or paged (top/skip).
-- `entitlement_list_users`: List user access-level entitlements (licensing) for the organization, optionally filtered ($filter), paged (top/skip), or continued via a continuation token.
+- `entitlement_list_groups`: List group entitlements (licensing rules) for the organization.
+- `entitlement_list_users`: List user access-level entitlements (licensing) for the organization, optionally filtered ($filter) or continued via a continuation token.
 
 ### notification
 - `notification_create_subscription` **[write]**: Create a notification subscription from a raw body (description, filter, channel, etc., per the ADO subscription schema).
 - `notification_delete_subscription` **[write]**: Delete a notification subscription by ID.
 - `notification_get_subscription`: Get a single notification subscription by ID.
 - `notification_list_event_types`: List the available notification event types in the organization.
-- `notification_list_subscriptions`: List the notification subscriptions in the organization, optionally filtered by target identity, publisher, or subscriber, and optionally including subscriptions otherwise unavailable to the caller.
+- `notification_list_subscriptions`: List the notification subscriptions in the organization, optionally filtered by target identity.
 - `notification_update_subscription` **[write]**: Update an existing notification subscription from a raw body.
 
 ### extension

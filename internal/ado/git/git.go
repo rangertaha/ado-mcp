@@ -227,13 +227,13 @@ func (s *service) ListCommits(ctx context.Context, project, repo, branch, author
 		q.Set("searchCriteria.toDate", toDate)
 	}
 	if itemPath != "" {
-		q.Set("itemPath", itemPath)
+		q.Set("searchCriteria.itemPath", itemPath)
 	}
 	if top > 0 {
 		q.Set("searchCriteria.$top", strconv.Itoa(top))
 	}
 	if skip > 0 {
-		q.Set("$skip", strconv.Itoa(skip))
+		q.Set("searchCriteria.$skip", strconv.Itoa(skip))
 	}
 	var out client.List[Commit]
 	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/commits", url.PathEscape(project), url.PathEscape(repo))

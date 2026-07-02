@@ -31,10 +31,25 @@ type Subscription struct {
 	URL              string `json:"url,omitempty"`
 }
 
-// ListSubscriptions returns the service hook subscriptions for the organization.
-func (s *service) ListSubscriptions(ctx context.Context) ([]Subscription, error) {
+// ListSubscriptions returns the service hook subscriptions for the
+// organization, optionally filtered by publisher, event type, consumer, or
+// consumer action.
+func (s *service) ListSubscriptions(ctx context.Context, publisherID, eventType, consumerID, consumerActionID string) ([]Subscription, error) {
+	q := url.Values{}
+	if publisherID != "" {
+		q.Set("publisherId", publisherID)
+	}
+	if eventType != "" {
+		q.Set("eventType", eventType)
+	}
+	if consumerID != "" {
+		q.Set("consumerId", consumerID)
+	}
+	if consumerActionID != "" {
+		q.Set("consumerActionId", consumerActionID)
+	}
 	var out client.List[Subscription]
-	if err := s.c.Org.GetJSON(ctx, "/_apis/hooks/subscriptions", nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, "/_apis/hooks/subscriptions", q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

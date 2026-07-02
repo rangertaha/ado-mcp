@@ -20,13 +20,13 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "git_get_repository", Title: "Get repository",
 		Description: "Get a Git repository by name or ID."}, svc.getRepository)
 	server.Register(s, server.ToolDef{Name: "git_list_refs", Title: "List refs/branches",
-		Description: "List refs in a repository. Use filter \"heads/\" for branches or \"tags/\" for tags."}, svc.listRefs)
+		Description: "List refs in a repository. Use filter \"heads/\" for branches or \"tags/\" for tags. Optionally include commit statuses (and limit to the latest per pipeline) or peel annotated tags to their target commit."}, svc.listRefs)
 	server.Register(s, server.ToolDef{Name: "git_list_commits", Title: "List commits",
-		Description: "List commits in a repository, optionally on a specific branch."}, svc.listCommits)
+		Description: "List commits in a repository, optionally on a specific branch, filtered by author or date range, restricted to a file/folder path, and paged with top/skip."}, svc.listCommits)
 	server.Register(s, server.ToolDef{Name: "git_get_file", Title: "Get file content",
 		Description: "Get the text content of a file at a path, optionally at a specific branch."}, svc.getFile)
 	server.Register(s, server.ToolDef{Name: "git_list_pull_requests", Title: "List pull requests",
-		Description: "List pull requests in a repository, filtered by status (active, completed, abandoned, all)."}, svc.listPullRequests)
+		Description: "List pull requests in a repository, filtered by status (active, completed, abandoned, all), and optionally by creator or reviewer identity ID."}, svc.listPullRequests)
 	server.Register(s, server.ToolDef{Name: "git_get_pull_request", Title: "Get pull request",
 		Description: "Get a pull request by ID."}, svc.getPullRequest)
 	server.Register(s, server.ToolDef{Name: "git_list_pr_threads", Title: "List PR comment threads",
@@ -79,17 +79,25 @@ type RepoInput struct {
 
 // ListRefsInput filters refs.
 type ListRefsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	Repo    string `json:"repo" jsonschema:"repository name or ID"`
-	Filter  string `json:"filter,omitempty" jsonschema:"ref filter, e.g. heads/ for branches or tags/ for tags"`
+	Project            string `json:"project" jsonschema:"project name or ID"`
+	Repo               string `json:"repo" jsonschema:"repository name or ID"`
+	Filter             string `json:"filter,omitempty" jsonschema:"ref filter, e.g. heads/ for branches or tags/ for tags"`
+	IncludeStatuses    bool   `json:"includeStatuses,omitempty" jsonschema:"include commit statuses for each ref (optional)"`
+	LatestStatusesOnly bool   `json:"latestStatusesOnly,omitempty" jsonschema:"when includeStatuses is set, only return the most recent status per pipeline (optional)"`
+	PeelTags           bool   `json:"peelTags,omitempty" jsonschema:"resolve annotated tag object IDs to the commit they point at (optional)"`
 }
 
 // ListCommitsInput filters commits.
 type ListCommitsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	Repo    string `json:"repo" jsonschema:"repository name or ID"`
-	Branch  string `json:"branch,omitempty" jsonschema:"branch name to list commits from (optional)"`
-	Top     int    `json:"top,omitempty" jsonschema:"maximum number of commits (optional)"`
+	Project  string `json:"project" jsonschema:"project name or ID"`
+	Repo     string `json:"repo" jsonschema:"repository name or ID"`
+	Branch   string `json:"branch,omitempty" jsonschema:"branch name to list commits from (optional)"`
+	Author   string `json:"author,omitempty" jsonschema:"filter to commits by this author (name or email, optional)"`
+	FromDate string `json:"fromDate,omitempty" jsonschema:"only include commits made on or after this date, e.g. 2024-01-01 (optional)"`
+	ToDate   string `json:"toDate,omitempty" jsonschema:"only include commits made on or before this date, e.g. 2024-01-01 (optional)"`
+	ItemPath string `json:"itemPath,omitempty" jsonschema:"restrict to commits touching this file or folder path (optional)"`
+	Top      int    `json:"top,omitempty" jsonschema:"maximum number of commits (optional)"`
+	Skip     int    `json:"skip,omitempty" jsonschema:"number of commits to skip, for paging (optional)"`
 }
 
 // GetFileInput identifies a file to read.
@@ -102,10 +110,12 @@ type GetFileInput struct {
 
 // ListPullRequestsInput filters pull requests.
 type ListPullRequestsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	Repo    string `json:"repo" jsonschema:"repository name or ID"`
-	Status  string `json:"status,omitempty" jsonschema:"status filter: active, completed, abandoned, or all"`
-	Top     int    `json:"top,omitempty" jsonschema:"maximum number of pull requests (optional)"`
+	Project    string `json:"project" jsonschema:"project name or ID"`
+	Repo       string `json:"repo" jsonschema:"repository name or ID"`
+	Status     string `json:"status,omitempty" jsonschema:"status filter: active, completed, abandoned, or all"`
+	CreatorID  string `json:"creatorId,omitempty" jsonschema:"filter to pull requests created by this identity ID (optional; use identities_read to look up an ID by name/email)"`
+	ReviewerID string `json:"reviewerId,omitempty" jsonschema:"filter to pull requests where this identity ID is a reviewer (optional; use identities_read to look up an ID by name/email)"`
+	Top        int    `json:"top,omitempty" jsonschema:"maximum number of pull requests (optional)"`
 }
 
 // PullRequestInput identifies a pull request.
@@ -204,12 +214,12 @@ func (s *service) getRepository(ctx context.Context, _ *mcp.CallToolRequest, in 
 }
 
 func (s *service) listRefs(ctx context.Context, _ *mcp.CallToolRequest, in ListRefsInput) (*mcp.CallToolResult, server.ListResult[Ref], error) {
-	out, err := s.ListRefs(ctx, in.Project, in.Repo, in.Filter)
+	out, err := s.ListRefs(ctx, in.Project, in.Repo, in.Filter, in.IncludeStatuses, in.LatestStatusesOnly, in.PeelTags)
 	return nil, server.List(out), err
 }
 
 func (s *service) listCommits(ctx context.Context, _ *mcp.CallToolRequest, in ListCommitsInput) (*mcp.CallToolResult, server.ListResult[Commit], error) {
-	out, err := s.ListCommits(ctx, in.Project, in.Repo, in.Branch, in.Top)
+	out, err := s.ListCommits(ctx, in.Project, in.Repo, in.Branch, in.Author, in.FromDate, in.ToDate, in.ItemPath, in.Top, in.Skip)
 	return nil, server.List(out), err
 }
 
@@ -219,7 +229,7 @@ func (s *service) getFile(ctx context.Context, _ *mcp.CallToolRequest, in GetFil
 }
 
 func (s *service) listPullRequests(ctx context.Context, _ *mcp.CallToolRequest, in ListPullRequestsInput) (*mcp.CallToolResult, server.ListResult[PullRequest], error) {
-	out, err := s.ListPullRequests(ctx, in.Project, in.Repo, in.Status, in.Top)
+	out, err := s.ListPullRequests(ctx, in.Project, in.Repo, in.Status, in.CreatorID, in.ReviewerID, in.Top)
 	return nil, server.List(out), err
 }
 

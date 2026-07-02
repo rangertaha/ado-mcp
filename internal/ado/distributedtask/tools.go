@@ -18,7 +18,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "dtask_list_variable_groups",
 		Title:       "List variable groups",
-		Description: "List the variable groups within a project.",
+		Description: "List the variable groups within a project, optionally filtered by group name and/or action filter (e.g. \"manage\").",
 	}, svc.listVariableGroups)
 
 	server.Register(s, server.ToolDef{
@@ -56,23 +56,25 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "dtask_list_agent_pools",
 		Title:       "List agent pools",
-		Description: "List the organization-level agent pools.",
+		Description: "List the organization-level agent pools, optionally filtered by pool name and/or pool type (e.g. \"automation\" or \"deployment\").",
 	}, svc.listAgentPools)
 
 	server.Register(s, server.ToolDef{
 		Name:        "dtask_list_secure_files",
 		Title:       "List secure files",
-		Description: "List the secure files within a project.",
+		Description: "List the secure files within a project, optionally filtered by a name pattern (supports wildcards).",
 	}, svc.listSecureFiles)
 }
 
 // ListVariableGroupsInput selects the project whose variable groups are listed.
 type ListVariableGroupsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
+	Project      string `json:"project" jsonschema:"project name or ID"`
+	GroupName    string `json:"groupName,omitempty" jsonschema:"filter to variable groups with this name (optional)"`
+	ActionFilter string `json:"actionFilter,omitempty" jsonschema:"filter by the permitted action, e.g. manage (optional)"`
 }
 
 func (s *service) listVariableGroups(ctx context.Context, _ *mcp.CallToolRequest, in ListVariableGroupsInput) (*mcp.CallToolResult, server.ListResult[VariableGroup], error) {
-	out, err := s.ListVariableGroups(ctx, in.Project)
+	out, err := s.ListVariableGroups(ctx, in.Project, in.GroupName, in.ActionFilter)
 	return nil, server.List(out), err
 }
 
@@ -131,20 +133,24 @@ func (s *service) createEnvironment(ctx context.Context, _ *mcp.CallToolRequest,
 	return nil, out, err
 }
 
-// ListAgentPoolsInput takes no arguments.
-type ListAgentPoolsInput struct{}
+// ListAgentPoolsInput optionally filters agent pools.
+type ListAgentPoolsInput struct {
+	PoolName string `json:"poolName,omitempty" jsonschema:"filter to the agent pool with this name (optional)"`
+	PoolType string `json:"poolType,omitempty" jsonschema:"filter by pool type, e.g. automation or deployment (optional)"`
+}
 
-func (s *service) listAgentPools(ctx context.Context, _ *mcp.CallToolRequest, _ ListAgentPoolsInput) (*mcp.CallToolResult, server.ListResult[AgentPool], error) {
-	out, err := s.ListAgentPools(ctx)
+func (s *service) listAgentPools(ctx context.Context, _ *mcp.CallToolRequest, in ListAgentPoolsInput) (*mcp.CallToolResult, server.ListResult[AgentPool], error) {
+	out, err := s.ListAgentPools(ctx, in.PoolName, in.PoolType)
 	return nil, server.List(out), err
 }
 
 // ListSecureFilesInput selects the project whose secure files are listed.
 type ListSecureFilesInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
+	Project     string `json:"project" jsonschema:"project name or ID"`
+	NamePattern string `json:"namePattern,omitempty" jsonschema:"filter to secure files matching this name pattern, supports wildcards (optional)"`
 }
 
 func (s *service) listSecureFiles(ctx context.Context, _ *mcp.CallToolRequest, in ListSecureFilesInput) (*mcp.CallToolResult, server.ListResult[SecureFile], error) {
-	out, err := s.ListSecureFiles(ctx, in.Project)
+	out, err := s.ListSecureFiles(ctx, in.Project, in.NamePattern)
 	return nil, server.List(out), err
 }

@@ -66,14 +66,18 @@ type Process struct {
 
 // --- Operations ---
 
-// ListProjects returns the projects in the organization.
-func (s *service) ListProjects(ctx context.Context, top int, skip int) ([]Project, error) {
+// ListProjects returns the projects in the organization, optionally filtered
+// by state (e.g. "wellFormed").
+func (s *service) ListProjects(ctx context.Context, top int, skip int, stateFilter string) ([]Project, error) {
 	q := url.Values{}
 	if top > 0 {
 		q.Set("$top", fmt.Sprintf("%d", top))
 	}
 	if skip > 0 {
 		q.Set("$skip", fmt.Sprintf("%d", skip))
+	}
+	if stateFilter != "" {
+		q.Set("stateFilter", stateFilter)
 	}
 	var out client.List[Project]
 	if err := s.c.Org.GetJSON(ctx, "/_apis/projects", q, &out); err != nil {
@@ -92,11 +96,22 @@ func (s *service) GetProject(ctx context.Context, nameOrID string) (*Project, er
 	return &p, nil
 }
 
-// ListTeams returns the teams in a project.
-func (s *service) ListTeams(ctx context.Context, project string) ([]Team, error) {
+// ListTeams returns the teams in a project, optionally restricted to teams the
+// caller is a member of, and paged via top/skip.
+func (s *service) ListTeams(ctx context.Context, project string, mine bool, top, skip int) ([]Team, error) {
+	q := url.Values{}
+	if mine {
+		q.Set("$mine", "true")
+	}
+	if top > 0 {
+		q.Set("$top", fmt.Sprintf("%d", top))
+	}
+	if skip > 0 {
+		q.Set("$skip", fmt.Sprintf("%d", skip))
+	}
 	var out client.List[Team]
 	path := fmt.Sprintf("/_apis/projects/%s/teams", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil
@@ -112,11 +127,18 @@ func (s *service) GetTeam(ctx context.Context, project, team string) (*Team, err
 	return &t, nil
 }
 
-// ListTeamMembers returns the members of a team.
-func (s *service) ListTeamMembers(ctx context.Context, project, team string) ([]Member, error) {
+// ListTeamMembers returns the members of a team, paged via top/skip.
+func (s *service) ListTeamMembers(ctx context.Context, project, team string, top, skip int) ([]Member, error) {
+	q := url.Values{}
+	if top > 0 {
+		q.Set("$top", fmt.Sprintf("%d", top))
+	}
+	if skip > 0 {
+		q.Set("$skip", fmt.Sprintf("%d", skip))
+	}
 	var out client.List[teamMember]
 	path := fmt.Sprintf("/_apis/projects/%s/teams/%s/members", url.PathEscape(project), url.PathEscape(team))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	members := make([]Member, 0, len(out.Value))

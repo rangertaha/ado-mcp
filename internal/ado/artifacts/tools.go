@@ -20,7 +20,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "artifacts_get_feed", Title: "Get feed",
 		Description: "Get a single packaging feed by its ID or name."}, svc.getFeed)
 	server.Register(s, server.ToolDef{Name: "artifacts_list_packages", Title: "List packages",
-		Description: "List the packages contained in a feed."}, svc.listPackages)
+		Description: "List the packages contained in a feed, optionally filtered by name or protocol type, including all versions and/or deleted packages, and paged with top/skip."}, svc.listPackages)
 	server.Register(s, server.ToolDef{Name: "artifacts_list_package_versions", Title: "List package versions",
 		Description: "List the published versions of a package in a feed."}, svc.listPackageVersions)
 	server.Register(s, server.ToolDef{Name: "artifacts_get_package", Title: "Get package",
@@ -50,14 +50,19 @@ func (s *service) getFeed(ctx context.Context, _ *mcp.CallToolRequest, in GetFee
 	return nil, out, err
 }
 
-// ListPackagesInput selects a feed and optionally limits the result count.
+// ListPackagesInput selects a feed and optionally limits/filters the result set.
 type ListPackagesInput struct {
-	FeedID string `json:"feedId" jsonschema:"feed ID or name"`
-	Top    int    `json:"top,omitempty" jsonschema:"maximum number of packages to return (optional)"`
+	FeedID             string `json:"feedId" jsonschema:"feed ID or name"`
+	PackageNameQuery   string `json:"packageNameQuery,omitempty" jsonschema:"filter packages by name (optional)"`
+	ProtocolType       string `json:"protocolType,omitempty" jsonschema:"filter by package protocol type, e.g. npm, nuget, maven (optional)"`
+	IncludeAllVersions bool   `json:"includeAllVersions,omitempty" jsonschema:"include all versions of each package (optional)"`
+	IncludeDeleted     bool   `json:"includeDeleted,omitempty" jsonschema:"include deleted packages (optional)"`
+	Top                int    `json:"top,omitempty" jsonschema:"maximum number of packages to return (optional)"`
+	Skip               int    `json:"skip,omitempty" jsonschema:"number of packages to skip, for paging (optional)"`
 }
 
 func (s *service) listPackages(ctx context.Context, _ *mcp.CallToolRequest, in ListPackagesInput) (*mcp.CallToolResult, server.ListResult[Package], error) {
-	out, err := s.ListPackages(ctx, in.FeedID, in.Top)
+	out, err := s.ListPackages(ctx, in.FeedID, in.PackageNameQuery, in.ProtocolType, in.IncludeAllVersions, in.IncludeDeleted, in.Top, in.Skip)
 	return nil, server.List(out), err
 }
 

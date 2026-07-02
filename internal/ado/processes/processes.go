@@ -94,11 +94,16 @@ func (s *service) Get(ctx context.Context, processTypeID string) (*Process, erro
 	return &out, nil
 }
 
-// ListWorkItemTypes returns the work item types defined within a process.
-func (s *service) ListWorkItemTypes(ctx context.Context, processTypeID string) ([]ProcessWorkItemType, error) {
+// ListWorkItemTypes returns the work item types defined within a process,
+// optionally expanding additional details (e.g. "states").
+func (s *service) ListWorkItemTypes(ctx context.Context, processTypeID, expand string) ([]ProcessWorkItemType, error) {
+	q := url.Values{}
+	if expand != "" {
+		q.Set("$expand", expand)
+	}
 	var out client.List[ProcessWorkItemType]
 	path := fmt.Sprintf("/_apis/work/processes/%s/workitemtypes", url.PathEscape(processTypeID))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

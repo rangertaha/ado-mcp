@@ -18,7 +18,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "security_list_namespaces", Title: "List security namespaces",
 		Description: "List the security namespaces in the organization, optionally filtered by namespace ID."}, svc.listNamespaces)
 	server.Register(s, server.ToolDef{Name: "security_list_access_control_lists", Title: "List access control lists",
-		Description: "List the access control lists for a security namespace, optionally filtered by token."}, svc.listAccessControlLists)
+		Description: "List the access control lists for a security namespace, optionally filtered by token or a comma-separated list of identity descriptors, optionally recursing through child tokens."}, svc.listAccessControlLists)
 	server.Register(s, server.ToolDef{Name: "security_set_access_control_entries", Title: "Set access control entries",
 		Description: "Add or update access control entries on the ACL for a token in a security namespace.",
 		Write:       true}, svc.setAccessControlEntries)
@@ -39,6 +39,8 @@ type ListAccessControlListsInput struct {
 	NamespaceID         string `json:"namespaceId" jsonschema:"security namespace ID"`
 	Token               string `json:"token,omitempty" jsonschema:"security token to filter the ACLs (optional)"`
 	IncludeExtendedInfo bool   `json:"includeExtendedInfo,omitempty" jsonschema:"include extended permission info (optional)"`
+	Descriptors         string `json:"descriptors,omitempty" jsonschema:"comma-separated list of identity descriptors to filter the ACEs (optional)"`
+	Recurse             bool   `json:"recurse,omitempty" jsonschema:"recurse down the token hierarchy (optional)"`
 }
 
 // SetAccessControlEntriesInput passes through the access control entries to set.
@@ -61,7 +63,7 @@ func (s *service) listNamespaces(ctx context.Context, _ *mcp.CallToolRequest, in
 }
 
 func (s *service) listAccessControlLists(ctx context.Context, _ *mcp.CallToolRequest, in ListAccessControlListsInput) (*mcp.CallToolResult, server.ListResult[AccessControlList], error) {
-	out, err := s.ListAccessControlLists(ctx, in.NamespaceID, in.Token, in.IncludeExtendedInfo)
+	out, err := s.ListAccessControlLists(ctx, in.NamespaceID, in.Token, in.IncludeExtendedInfo, in.Descriptors, in.Recurse)
 	return nil, server.List(out), err
 }
 

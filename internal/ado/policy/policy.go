@@ -43,11 +43,22 @@ type PolicyType struct {
 
 // --- Operations ---
 
-// ListConfigurations returns the policy configurations for a project.
-func (s *service) ListConfigurations(ctx context.Context, project string) ([]PolicyConfiguration, error) {
+// ListConfigurations returns the policy configurations for a project,
+// optionally filtered by repository, ref name, or policy type ID.
+func (s *service) ListConfigurations(ctx context.Context, project, repositoryID, refName, policyType string) ([]PolicyConfiguration, error) {
+	q := url.Values{}
+	if repositoryID != "" {
+		q.Set("repositoryId", repositoryID)
+	}
+	if refName != "" {
+		q.Set("refName", refName)
+	}
+	if policyType != "" {
+		q.Set("policyType", policyType)
+	}
 	var out client.List[PolicyConfiguration]
 	path := fmt.Sprintf("/%s/_apis/policy/configurations", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

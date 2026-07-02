@@ -33,9 +33,10 @@ type Identity struct {
 	Properties          any    `json:"properties,omitempty"`
 }
 
-// Read looks up identities using an optional search filter, filter value and
-// comma-separated list of descriptors.
-func (s *service) Read(ctx context.Context, searchFilter, filterValue, descriptors string) ([]Identity, error) {
+// Read looks up identities using an optional search filter, filter value,
+// comma-separated list of descriptors, and query membership depth
+// (e.g. "None", "Direct", "Expanded").
+func (s *service) Read(ctx context.Context, searchFilter, filterValue, descriptors, queryMembership string) ([]Identity, error) {
 	q := url.Values{}
 	if searchFilter != "" {
 		q.Set("searchFilter", searchFilter)
@@ -45,6 +46,9 @@ func (s *service) Read(ctx context.Context, searchFilter, filterValue, descripto
 	}
 	if descriptors != "" {
 		q.Set("descriptors", descriptors)
+	}
+	if queryMembership != "" {
+		q.Set("queryMembership", queryMembership)
 	}
 	var out client.List[Identity]
 	if err := s.c.VSSPS.GetJSON(ctx, "/_apis/identities", q, &out); err != nil {

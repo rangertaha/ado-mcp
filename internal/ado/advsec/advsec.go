@@ -44,12 +44,30 @@ type Alert struct {
 // --- Advanced Security operations ---
 
 // ListAlerts lists Advanced Security alerts for a repository. alertType
-// optionally filters by alert type (code, secret or dependency) and top
-// optionally limits the number of alerts returned.
-func (s *service) ListAlerts(ctx context.Context, project, repository, alertType string, top int) ([]Alert, error) {
+// optionally filters by alert type (code, secret or dependency), states and
+// severities are optional comma-separated filters, ref optionally restricts
+// results to a git ref, onlyDefaultBranch optionally restricts results to the
+// default branch, continuationToken optionally resumes a previous paged
+// query, and top optionally limits the number of alerts returned.
+func (s *service) ListAlerts(ctx context.Context, project, repository, alertType, states, severities, ref string, onlyDefaultBranch bool, continuationToken string, top int) ([]Alert, error) {
 	q := url.Values{}
 	if alertType != "" {
 		q.Set("criteria.alertType", alertType)
+	}
+	if states != "" {
+		q.Set("criteria.states", states)
+	}
+	if severities != "" {
+		q.Set("criteria.severities", severities)
+	}
+	if ref != "" {
+		q.Set("criteria.ref", ref)
+	}
+	if onlyDefaultBranch {
+		q.Set("criteria.onlyDefaultBranch", "true")
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
 	}
 	if top > 0 {
 		q.Set("top", strconv.Itoa(top))

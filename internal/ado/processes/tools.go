@@ -30,7 +30,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "processes_list_work_item_types",
 		Title:       "List work item types",
-		Description: "List the work item types defined within a process.",
+		Description: "List the work item types defined within a process, optionally expanding additional details (e.g. states).",
 	}, svc.listWorkItemTypes)
 
 	server.Register(s, server.ToolDef{
@@ -73,10 +73,11 @@ func (s *service) get(ctx context.Context, _ *mcp.CallToolRequest, in GetInput) 
 // ListWorkItemTypesInput identifies the process whose work item types are listed.
 type ListWorkItemTypesInput struct {
 	ProcessTypeID string `json:"processTypeId" jsonschema:"the process type ID"`
+	Expand        string `json:"expand,omitempty" jsonschema:"additional details to expand, e.g. states (optional)"`
 }
 
 func (s *service) listWorkItemTypes(ctx context.Context, _ *mcp.CallToolRequest, in ListWorkItemTypesInput) (*mcp.CallToolResult, server.ListResult[ProcessWorkItemType], error) {
-	out, err := s.ListWorkItemTypes(ctx, in.ProcessTypeID)
+	out, err := s.ListWorkItemTypes(ctx, in.ProcessTypeID, in.Expand)
 	return nil, server.List(out), err
 }
 

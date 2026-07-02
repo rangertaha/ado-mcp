@@ -41,9 +41,22 @@ type InstalledExtension struct {
 
 // ListInstalled returns all extensions installed in the organization. The
 // endpoint responds with the standard {"count":N,"value":[...]} envelope.
-func (s *service) ListInstalled(ctx context.Context) ([]InstalledExtension, error) {
+// includeDisabled, includeErrors and includeInstallationIssues optionally
+// broaden the result to include disabled extensions, extensions with errors,
+// and extensions with installation issues respectively.
+func (s *service) ListInstalled(ctx context.Context, includeDisabled, includeErrors, includeInstallationIssues bool) ([]InstalledExtension, error) {
+	q := url.Values{}
+	if includeDisabled {
+		q.Set("includeDisabledExtensions", "true")
+	}
+	if includeErrors {
+		q.Set("includeErrors", "true")
+	}
+	if includeInstallationIssues {
+		q.Set("includeInstallationIssues", "true")
+	}
 	var out client.List[InstalledExtension]
-	if err := s.c.ExtMgmt.GetJSONVersion(ctx, "/_apis/extensionmanagement/installedextensions", nil, &out, apiVersion); err != nil {
+	if err := s.c.ExtMgmt.GetJSONVersion(ctx, "/_apis/extensionmanagement/installedextensions", q, &out, apiVersion); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

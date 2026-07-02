@@ -57,11 +57,19 @@ type SecureFile struct {
 
 // --- Operations ---
 
-// ListVariableGroups returns the variable groups within a project.
-func (s *service) ListVariableGroups(ctx context.Context, project string) ([]VariableGroup, error) {
+// ListVariableGroups returns the variable groups within a project, optionally
+// filtered by name and/or an action filter (e.g. "manage").
+func (s *service) ListVariableGroups(ctx context.Context, project, groupName, actionFilter string) ([]VariableGroup, error) {
+	q := url.Values{}
+	if groupName != "" {
+		q.Set("groupName", groupName)
+	}
+	if actionFilter != "" {
+		q.Set("actionFilter", actionFilter)
+	}
 	var out client.List[VariableGroup]
 	path := fmt.Sprintf("/%s/_apis/distributedtask/variablegroups", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil
@@ -120,20 +128,33 @@ func (s *service) CreateEnvironment(ctx context.Context, project, name, descript
 	return &out, nil
 }
 
-// ListAgentPools returns the organization-level agent pools.
-func (s *service) ListAgentPools(ctx context.Context) ([]AgentPool, error) {
+// ListAgentPools returns the organization-level agent pools, optionally
+// filtered by pool name and/or pool type (e.g. "automation" or "deployment").
+func (s *service) ListAgentPools(ctx context.Context, poolName, poolType string) ([]AgentPool, error) {
+	q := url.Values{}
+	if poolName != "" {
+		q.Set("poolName", poolName)
+	}
+	if poolType != "" {
+		q.Set("poolType", poolType)
+	}
 	var out client.List[AgentPool]
-	if err := s.c.Org.GetJSON(ctx, "/_apis/distributedtask/pools", nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, "/_apis/distributedtask/pools", q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil
 }
 
-// ListSecureFiles returns the secure files within a project.
-func (s *service) ListSecureFiles(ctx context.Context, project string) ([]SecureFile, error) {
+// ListSecureFiles returns the secure files within a project, optionally
+// filtered by a name pattern (supports wildcards).
+func (s *service) ListSecureFiles(ctx context.Context, project, namePattern string) ([]SecureFile, error) {
+	q := url.Values{}
+	if namePattern != "" {
+		q.Set("namePattern", namePattern)
+	}
 	var out client.List[SecureFile]
 	path := fmt.Sprintf("/%s/_apis/distributedtask/securefiles", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

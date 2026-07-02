@@ -77,11 +77,30 @@ func (s *service) GetFeed(ctx context.Context, feedID string) (*Feed, error) {
 }
 
 // ListPackages returns the packages contained in a feed. When top > 0 the
-// number of returned packages is limited accordingly.
-func (s *service) ListPackages(ctx context.Context, feedID string, top int) ([]Package, error) {
+// number of returned packages is limited accordingly. packageNameQuery
+// optionally filters by package name, protocolType optionally filters by
+// package protocol (e.g. npm, nuget, maven), includeAllVersions optionally
+// includes all versions of each package, includeDeleted optionally includes
+// deleted packages, and skip optionally skips a number of packages for paging.
+func (s *service) ListPackages(ctx context.Context, feedID, packageNameQuery, protocolType string, includeAllVersions, includeDeleted bool, top, skip int) ([]Package, error) {
 	q := url.Values{}
+	if packageNameQuery != "" {
+		q.Set("packageNameQuery", packageNameQuery)
+	}
+	if protocolType != "" {
+		q.Set("protocolType", protocolType)
+	}
+	if includeAllVersions {
+		q.Set("includeAllVersions", "true")
+	}
+	if includeDeleted {
+		q.Set("includeDeleted", "true")
+	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
 	}
 	var out client.List[Package]
 	path := fmt.Sprintf("/_apis/packaging/Feeds/%s/packages", url.PathEscape(feedID))

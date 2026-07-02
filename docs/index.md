@@ -15,6 +15,7 @@ A built-in workflow: keep a daily **work-log journal** (stored locally in SQLite
 - **Toolset filtering**: enable only the areas you need with `ADO_TOOLSETS` to keep the tool list focused.
 - **Multi-host aware**: transparently routes to the Azure DevOps service hosts (`dev.azure.com`, `vssps`, `vsrm`, `feeds`, `auditservice`, `almsearch`, `vsaex`, `extmgmt`, `advsec`).
 - **Built on the official SDK**: uses [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) (v1).
+- **Response caching**: GET responses are cached in memory for a short TTL (`ADO_CACHE_TTL`, default 30s) and any write instantly invalidates the cache, so repeated reads within a task are fast without risking stale data after a mutation.
 
 ## Next steps
 

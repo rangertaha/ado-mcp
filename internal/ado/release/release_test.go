@@ -34,11 +34,20 @@ func TestListReleases_ForwardsFilters(t *testing.T) {
 		if q.Get("definitionId") != "9" || q.Get("$top") != "3" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		if q.Get("createdBy") != "user-1" || q.Get("minCreatedTime") != "2024-01-01" || q.Get("maxCreatedTime") != "2024-02-01" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		if q.Get("statusFilter") != "active" || q.Get("environmentStatusFilter") != "4" || q.Get("sourceBranchFilter") != "refs/heads/main" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		if q.Get("searchText") != "hotfix" || q.Get("tagFilter") != "prod" || q.Get("queryOrder") != "descending" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":11,"name":"Release-11","status":"active"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListReleases(context.Background(), "proj", 9, 3)
+	out, err := svc.ListReleases(context.Background(), "proj", 9, 3, "user-1", "2024-01-01", "2024-02-01", "active", 4, "refs/heads/main", "hotfix", "prod", "descending")
 	if err != nil {
 		t.Fatal(err)
 	}

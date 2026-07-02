@@ -16,7 +16,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	svc := &service{c: c}
 
 	server.Register(s, server.ToolDef{Name: "servicehooks_list_subscriptions", Title: "List subscriptions",
-		Description: "List the service hook subscriptions in the organization."}, svc.listSubscriptions)
+		Description: "List the service hook subscriptions in the organization, optionally filtered by publisher, event type, consumer, or consumer action."}, svc.listSubscriptions)
 	server.Register(s, server.ToolDef{Name: "servicehooks_get_subscription", Title: "Get subscription",
 		Description: "Get a single service hook subscription by ID."}, svc.getSubscription)
 	server.Register(s, server.ToolDef{Name: "servicehooks_create_subscription", Title: "Create subscription",
@@ -31,6 +31,14 @@ func Register(s *server.Server, c *ado.Clients) {
 
 // EmptyInput is used by tools that take no arguments.
 type EmptyInput struct{}
+
+// ListSubscriptionsInput filters service hook subscriptions.
+type ListSubscriptionsInput struct {
+	PublisherID      string `json:"publisherId,omitempty" jsonschema:"filter by publisher ID (optional)"`
+	EventType        string `json:"eventType,omitempty" jsonschema:"filter by event type (optional)"`
+	ConsumerID       string `json:"consumerId,omitempty" jsonschema:"filter by consumer ID (optional)"`
+	ConsumerActionID string `json:"consumerActionId,omitempty" jsonschema:"filter by consumer action ID (optional)"`
+}
 
 // GetSubscriptionInput identifies a subscription to retrieve.
 type GetSubscriptionInput struct {
@@ -47,8 +55,8 @@ type DeleteSubscriptionInput struct {
 	SubscriptionID string `json:"subscriptionId" jsonschema:"the subscription ID"`
 }
 
-func (s *service) listSubscriptions(ctx context.Context, _ *mcp.CallToolRequest, _ EmptyInput) (*mcp.CallToolResult, server.ListResult[Subscription], error) {
-	out, err := s.ListSubscriptions(ctx)
+func (s *service) listSubscriptions(ctx context.Context, _ *mcp.CallToolRequest, in ListSubscriptionsInput) (*mcp.CallToolResult, server.ListResult[Subscription], error) {
+	out, err := s.ListSubscriptions(ctx, in.PublisherID, in.EventType, in.ConsumerID, in.ConsumerActionID)
 	return nil, server.List(out), err
 }
 

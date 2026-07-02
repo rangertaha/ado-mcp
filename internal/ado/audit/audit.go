@@ -49,9 +49,10 @@ type AuditLogResult struct {
 
 // QueryLog queries the organization audit log. startTime and endTime are
 // optional ISO-8601 timestamps and batchSize optionally limits the number of
-// entries per page. It returns the decorated audit log entries for the page;
+// entries per page. continuationToken, when non-empty, resumes paging past a
+// previous batch. It returns the decorated audit log entries for the page;
 // note that more pages may exist (see AuditLogResult.HasMore).
-func (s *service) QueryLog(ctx context.Context, startTime, endTime string, batchSize int) ([]AuditLogEntry, error) {
+func (s *service) QueryLog(ctx context.Context, startTime, endTime string, batchSize int, continuationToken string) ([]AuditLogEntry, error) {
 	q := url.Values{}
 	if startTime != "" {
 		q.Set("startTime", startTime)
@@ -61,6 +62,9 @@ func (s *service) QueryLog(ctx context.Context, startTime, endTime string, batch
 	}
 	if batchSize > 0 {
 		q.Set("batchSize", strconv.Itoa(batchSize))
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
 	}
 	var out AuditLogResult
 	if err := s.c.Audit.GetJSON(ctx, "/_apis/audit/auditlog", q, &out); err != nil {

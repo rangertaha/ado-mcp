@@ -35,7 +35,7 @@ func TestListProjects(t *testing.T) {
 	defer srv.Close()
 
 	svc := newTestService(t, srv.URL)
-	got, err := svc.ListProjects(context.Background(), 2, 0)
+	got, err := svc.ListProjects(context.Background(), 2, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestListTeamMembers_UnwrapsIdentity(t *testing.T) {
 	defer srv.Close()
 
 	svc := newTestService(t, srv.URL)
-	got, err := svc.ListTeamMembers(context.Background(), "Alpha", "TeamA")
+	got, err := svc.ListTeamMembers(context.Background(), "Alpha", "TeamA", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

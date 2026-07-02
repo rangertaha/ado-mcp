@@ -24,13 +24,13 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "pipelines_get_run", Title: "Get pipeline run",
 		Description: "Get a single pipeline run by ID."}, svc.getRun)
 	server.Register(s, server.ToolDef{Name: "pipelines_list_builds", Title: "List builds",
-		Description: "List builds in a project, optionally filtered by build definition."}, svc.listBuilds)
+		Description: "List builds in a project, optionally filtered by build definition, requester identity, time range, status, result, reason, branch, or query order."}, svc.listBuilds)
 	server.Register(s, server.ToolDef{Name: "pipelines_get_build", Title: "Get build",
 		Description: "Get a single build by ID."}, svc.getBuild)
 	server.Register(s, server.ToolDef{Name: "pipelines_get_build_log", Title: "Get build log",
 		Description: "Get the text of a specific build log."}, svc.getBuildLog)
 	server.Register(s, server.ToolDef{Name: "pipelines_list_definitions", Title: "List build definitions",
-		Description: "List the build definitions in a project."}, svc.listDefinitions)
+		Description: "List the build definitions in a project, optionally filtered by name (supports wildcards) or folder path."}, svc.listDefinitions)
 	server.Register(s, server.ToolDef{Name: "pipelines_list_artifacts", Title: "List build artifacts",
 		Description: "List the artifacts produced by a build."}, svc.listArtifacts)
 	server.Register(s, server.ToolDef{Name: "pipelines_list_build_logs", Title: "List build logs",
@@ -85,6 +85,14 @@ type ListBuildsInput struct {
 	Project      string `json:"project" jsonschema:"project name or ID"`
 	DefinitionID int    `json:"definitionId,omitempty" jsonschema:"restrict to a build definition (optional)"`
 	Top          int    `json:"top,omitempty" jsonschema:"maximum number of builds (optional)"`
+	RequestedFor string `json:"requestedFor,omitempty" jsonschema:"filter to builds requested by this identity ID (optional; use identities_read to look up an ID by name/email)"`
+	MinTime      string `json:"minTime,omitempty" jsonschema:"minimum queue time, ISO 8601 date (optional)"`
+	MaxTime      string `json:"maxTime,omitempty" jsonschema:"maximum queue time, ISO 8601 date (optional)"`
+	StatusFilter string `json:"statusFilter,omitempty" jsonschema:"build status filter, e.g. completed, inProgress (optional)"`
+	ResultFilter string `json:"resultFilter,omitempty" jsonschema:"build result filter, e.g. succeeded, failed (optional)"`
+	ReasonFilter string `json:"reasonFilter,omitempty" jsonschema:"build reason filter, e.g. manual, individualCI, schedule (optional)"`
+	BranchName   string `json:"branchName,omitempty" jsonschema:"restrict to builds for this branch, e.g. refs/heads/main (optional)"`
+	QueryOrder   string `json:"queryOrder,omitempty" jsonschema:"order of the returned builds, e.g. queueTimeDescending (optional)"`
 }
 
 // BuildInput identifies a build.
@@ -103,6 +111,13 @@ type BuildLogInput struct {
 // BuildLogOutput wraps build log text (structured output must be an object).
 type BuildLogOutput struct {
 	Log string `json:"log" jsonschema:"the build log text"`
+}
+
+// ListDefinitionsInput filters build definitions.
+type ListDefinitionsInput struct {
+	Project string `json:"project" jsonschema:"project name or ID"`
+	Name    string `json:"name,omitempty" jsonschema:"filter by definition name, supports wildcards e.g. MyBuild* (optional)"`
+	Path    string `json:"path,omitempty" jsonschema:"filter by definition folder path, e.g. \\MyFolder (optional)"`
 }
 
 // --- Tool handlers ---
@@ -128,7 +143,7 @@ func (s *service) getRun(ctx context.Context, _ *mcp.CallToolRequest, in RunInpu
 }
 
 func (s *service) listBuilds(ctx context.Context, _ *mcp.CallToolRequest, in ListBuildsInput) (*mcp.CallToolResult, server.ListResult[Build], error) {
-	out, err := s.ListBuilds(ctx, in.Project, in.DefinitionID, in.Top)
+	out, err := s.ListBuilds(ctx, in.Project, in.DefinitionID, in.Top, in.RequestedFor, in.MinTime, in.MaxTime, in.StatusFilter, in.ResultFilter, in.ReasonFilter, in.BranchName, in.QueryOrder)
 	return nil, server.List(out), err
 }
 
@@ -145,8 +160,8 @@ func (s *service) getBuildLog(ctx context.Context, _ *mcp.CallToolRequest, in Bu
 	return nil, &BuildLogOutput{Log: out}, nil
 }
 
-func (s *service) listDefinitions(ctx context.Context, _ *mcp.CallToolRequest, in ProjectInput) (*mcp.CallToolResult, server.ListResult[Definition], error) {
-	out, err := s.ListDefinitions(ctx, in.Project)
+func (s *service) listDefinitions(ctx context.Context, _ *mcp.CallToolRequest, in ListDefinitionsInput) (*mcp.CallToolResult, server.ListResult[Definition], error) {
+	out, err := s.ListDefinitions(ctx, in.Project, in.Name, in.Path)
 	return nil, server.List(out), err
 }
 

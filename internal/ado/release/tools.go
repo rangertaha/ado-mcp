@@ -18,13 +18,13 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "release_list_definitions", Title: "List release definitions",
 		Description: "List the release definitions in a project."}, svc.listDefinitions)
 	server.Register(s, server.ToolDef{Name: "release_list_releases", Title: "List releases",
-		Description: "List releases in a project, optionally filtered by release definition."}, svc.listReleases)
+		Description: "List releases in a project, optionally filtered by release definition, creator, created-time range, status, environment status, source branch, search text, tag, or query order."}, svc.listReleases)
 	server.Register(s, server.ToolDef{Name: "release_get_release", Title: "Get release",
 		Description: "Get a single release by ID."}, svc.getRelease)
 	server.Register(s, server.ToolDef{Name: "release_list_deployments", Title: "List deployments",
-		Description: "List deployments in a project, optionally filtered by release definition."}, svc.listDeployments)
+		Description: "List deployments in a project, optionally filtered by release definition, creator, started-time range, deployment status, operation status, or source branch."}, svc.listDeployments)
 	server.Register(s, server.ToolDef{Name: "release_list_approvals", Title: "List approvals",
-		Description: "List release approvals in a project, optionally filtered by status."}, svc.listApprovals)
+		Description: "List release approvals in a project, optionally filtered by status or assignee."}, svc.listApprovals)
 
 	// --- Write tools ---
 	server.Register(s, server.ToolDef{Name: "release_create_release", Title: "Create release",
@@ -48,9 +48,18 @@ type ProjectInput struct {
 
 // ListReleasesInput filters releases.
 type ListReleasesInput struct {
-	Project      string `json:"project" jsonschema:"project name or ID"`
-	DefinitionID int    `json:"definitionId,omitempty" jsonschema:"restrict to a release definition (optional)"`
-	Top          int    `json:"top,omitempty" jsonschema:"maximum number of releases (optional)"`
+	Project                 string `json:"project" jsonschema:"project name or ID"`
+	DefinitionID            int    `json:"definitionId,omitempty" jsonschema:"restrict to a release definition (optional)"`
+	Top                     int    `json:"top,omitempty" jsonschema:"maximum number of releases (optional)"`
+	CreatedBy               string `json:"createdBy,omitempty" jsonschema:"filter to releases created by this identity ID (optional; use identities_read to look up an ID by name/email)"`
+	MinCreatedTime          string `json:"minCreatedTime,omitempty" jsonschema:"only releases created on or after this ISO 8601 date (optional)"`
+	MaxCreatedTime          string `json:"maxCreatedTime,omitempty" jsonschema:"only releases created on or before this ISO 8601 date (optional)"`
+	StatusFilter            string `json:"statusFilter,omitempty" jsonschema:"filter by release status, e.g. active, draft, abandoned (optional)"`
+	EnvironmentStatusFilter int    `json:"environmentStatusFilter,omitempty" jsonschema:"filter by environment status (optional)"`
+	SourceBranchFilter      string `json:"sourceBranchFilter,omitempty" jsonschema:"filter by source branch (optional)"`
+	SearchText              string `json:"searchText,omitempty" jsonschema:"filter by release name search text (optional)"`
+	TagFilter               string `json:"tagFilter,omitempty" jsonschema:"filter by release tag (optional)"`
+	QueryOrder              string `json:"queryOrder,omitempty" jsonschema:"sort order for results, e.g. ascending or descending (optional)"`
 }
 
 // ReleaseInput identifies a release.
@@ -68,15 +77,22 @@ type CreateReleaseInput struct {
 
 // ListDeploymentsInput filters deployments.
 type ListDeploymentsInput struct {
-	Project      string `json:"project" jsonschema:"project name or ID"`
-	DefinitionID int    `json:"definitionId,omitempty" jsonschema:"restrict to a release definition (optional)"`
-	Top          int    `json:"top,omitempty" jsonschema:"maximum number of deployments (optional)"`
+	Project          string `json:"project" jsonschema:"project name or ID"`
+	DefinitionID     int    `json:"definitionId,omitempty" jsonschema:"restrict to a release definition (optional)"`
+	Top              int    `json:"top,omitempty" jsonschema:"maximum number of deployments (optional)"`
+	CreatedBy        string `json:"createdBy,omitempty" jsonschema:"filter to deployments created by this identity ID (optional; use identities_read to look up an ID by name/email)"`
+	MinStartedTime   string `json:"minStartedTime,omitempty" jsonschema:"only deployments started on or after this ISO 8601 date (optional)"`
+	MaxStartedTime   string `json:"maxStartedTime,omitempty" jsonschema:"only deployments started on or before this ISO 8601 date (optional)"`
+	DeploymentStatus string `json:"deploymentStatus,omitempty" jsonschema:"filter by deployment status, e.g. succeeded, failed (optional)"`
+	OperationStatus  string `json:"operationStatus,omitempty" jsonschema:"filter by deployment operation status (optional)"`
+	SourceBranch     string `json:"sourceBranch,omitempty" jsonschema:"filter by source branch (optional)"`
 }
 
 // ListApprovalsInput filters approvals.
 type ListApprovalsInput struct {
-	Project      string `json:"project" jsonschema:"project name or ID"`
-	StatusFilter string `json:"statusFilter,omitempty" jsonschema:"filter by approval status, e.g. pending (optional)"`
+	Project          string `json:"project" jsonschema:"project name or ID"`
+	StatusFilter     string `json:"statusFilter,omitempty" jsonschema:"filter by approval status, e.g. pending (optional)"`
+	AssignedToFilter string `json:"assignedToFilter,omitempty" jsonschema:"filter to approvals assigned to this identity ID (optional; use identities_read to look up an ID by name/email)"`
 }
 
 // UpdateApprovalInput approves or rejects an approval.
@@ -117,7 +133,7 @@ func (s *service) listDefinitions(ctx context.Context, _ *mcp.CallToolRequest, i
 }
 
 func (s *service) listReleases(ctx context.Context, _ *mcp.CallToolRequest, in ListReleasesInput) (*mcp.CallToolResult, server.ListResult[Release], error) {
-	out, err := s.ListReleases(ctx, in.Project, in.DefinitionID, in.Top)
+	out, err := s.ListReleases(ctx, in.Project, in.DefinitionID, in.Top, in.CreatedBy, in.MinCreatedTime, in.MaxCreatedTime, in.StatusFilter, in.EnvironmentStatusFilter, in.SourceBranchFilter, in.SearchText, in.TagFilter, in.QueryOrder)
 	return nil, server.List(out), err
 }
 
@@ -127,12 +143,12 @@ func (s *service) getRelease(ctx context.Context, _ *mcp.CallToolRequest, in Rel
 }
 
 func (s *service) listDeployments(ctx context.Context, _ *mcp.CallToolRequest, in ListDeploymentsInput) (*mcp.CallToolResult, server.ListResult[Deployment], error) {
-	out, err := s.ListDeployments(ctx, in.Project, in.DefinitionID, in.Top)
+	out, err := s.ListDeployments(ctx, in.Project, in.DefinitionID, in.Top, in.CreatedBy, in.MinStartedTime, in.MaxStartedTime, in.DeploymentStatus, in.OperationStatus, in.SourceBranch)
 	return nil, server.List(out), err
 }
 
 func (s *service) listApprovals(ctx context.Context, _ *mcp.CallToolRequest, in ListApprovalsInput) (*mcp.CallToolResult, server.ListResult[Approval], error) {
-	out, err := s.ListApprovals(ctx, in.Project, in.StatusFilter)
+	out, err := s.ListApprovals(ctx, in.Project, in.StatusFilter, in.AssignedToFilter)
 	return nil, server.List(out), err
 }
 

@@ -59,19 +59,39 @@ type Descriptor struct {
 
 // --- Operations ---
 
-// ListUsers lists the user subjects in the organization graph.
-func (s *service) ListUsers(ctx context.Context) ([]GraphUser, error) {
+// ListUsers lists the user subjects in the organization graph. subjectTypes
+// is an optional comma-separated list of subject type filters (e.g.
+// "aad,vsts"), and continuationToken pages through results beyond the first
+// page.
+func (s *service) ListUsers(ctx context.Context, subjectTypes, continuationToken string) ([]GraphUser, error) {
+	q := url.Values{}
+	if subjectTypes != "" {
+		q.Set("subjectTypes", subjectTypes)
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[GraphUser]
-	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/graph/users", nil, &out, apiVersion); err != nil {
+	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/graph/users", q, &out, apiVersion); err != nil {
 		return nil, err
 	}
 	return out.Value, nil
 }
 
-// ListGroups lists the group subjects in the organization graph.
-func (s *service) ListGroups(ctx context.Context) ([]GraphGroup, error) {
+// ListGroups lists the group subjects in the organization graph. subjectTypes
+// is an optional comma-separated list of subject type filters (e.g.
+// "aad,vsts"), and continuationToken pages through results beyond the first
+// page.
+func (s *service) ListGroups(ctx context.Context, subjectTypes, continuationToken string) ([]GraphGroup, error) {
+	q := url.Values{}
+	if subjectTypes != "" {
+		q.Set("subjectTypes", subjectTypes)
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[GraphGroup]
-	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/graph/groups", nil, &out, apiVersion); err != nil {
+	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/graph/groups", q, &out, apiVersion); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

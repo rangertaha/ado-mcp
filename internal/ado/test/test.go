@@ -100,11 +100,27 @@ func (s *service) ListTestCases(ctx context.Context, project string, planID, sui
 	return out.Value, nil
 }
 
-// ListRuns lists the test runs in a project.
-func (s *service) ListRuns(ctx context.Context, project string, top int) ([]TestRun, error) {
+// ListRuns lists the test runs in a project, optionally restricted to a test
+// plan, filtered by automated status or state, and paged via top/skip.
+func (s *service) ListRuns(ctx context.Context, project string, planID int, includeRunDetails, automated bool, state string, top, skip int) ([]TestRun, error) {
 	q := url.Values{}
+	if planID > 0 {
+		q.Set("planId", strconv.Itoa(planID))
+	}
+	if includeRunDetails {
+		q.Set("includeRunDetails", "true")
+	}
+	if automated {
+		q.Set("automated", "true")
+	}
+	if state != "" {
+		q.Set("state", state)
+	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
 	}
 	var out client.List[TestRun]
 	path := fmt.Sprintf("/%s/_apis/test/runs", url.PathEscape(project))
@@ -160,11 +176,22 @@ func (s *service) AddResults(ctx context.Context, project string, runID int, res
 	return out.Value, nil
 }
 
-// ListResults lists the results for a test run.
-func (s *service) ListResults(ctx context.Context, project string, runID int) ([]TestResult, error) {
+// ListResults lists the results for a test run, with paging via top/skip and
+// optional additional details to include (e.g. "Iterations,WorkItems").
+func (s *service) ListResults(ctx context.Context, project string, runID, skip, top int, detailsToInclude string) ([]TestResult, error) {
+	q := url.Values{}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
+	}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if detailsToInclude != "" {
+		q.Set("detailsToInclude", detailsToInclude)
+	}
 	var out client.List[TestResult]
 	path := fmt.Sprintf("/%s/_apis/test/Runs/%d/results", url.PathEscape(project), runID)
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

@@ -29,7 +29,7 @@ func integrationClients(t *testing.T) *ado.Clients {
 
 func TestIntegration_ListProjects(t *testing.T) {
 	svc := &service{c: integrationClients(t)}
-	projects, err := svc.ListProjects(context.Background(), 0, 0)
+	projects, err := svc.ListProjects(context.Background(), 0, 0, "")
 	if err != nil {
 		t.Fatalf("ListProjects: %v", err)
 	}

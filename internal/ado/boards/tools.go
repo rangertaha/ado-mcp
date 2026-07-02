@@ -20,7 +20,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "boards_list_backlog_work_items", Title: "List backlog work items",
 		Description: "List the work items contained in a backlog level."}, svc.listBacklogWorkItems)
 	server.Register(s, server.ToolDef{Name: "boards_list_iterations", Title: "List iterations",
-		Description: "List the iterations (sprints) assigned to a team."}, svc.listIterations)
+		Description: "List the iterations (sprints) assigned to a team, optionally filtered by timeframe (current, past, or future)."}, svc.listIterations)
 	server.Register(s, server.ToolDef{Name: "boards_get_iteration_capacity", Title: "Get iteration capacity",
 		Description: "Get the team capacity for a specific iteration."}, svc.getIterationCapacity)
 	server.Register(s, server.ToolDef{Name: "boards_list_boards", Title: "List boards",
@@ -58,12 +58,13 @@ func (s *service) listBacklogWorkItems(ctx context.Context, _ *mcp.CallToolReque
 
 // ListIterationsInput selects a team to list iterations for.
 type ListIterationsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	Team    string `json:"team" jsonschema:"team name or ID"`
+	Project   string `json:"project" jsonschema:"project name or ID"`
+	Team      string `json:"team" jsonschema:"team name or ID"`
+	Timeframe string `json:"timeframe,omitempty" jsonschema:"filter iterations by timeframe: current, past, or future (optional)"`
 }
 
 func (s *service) listIterations(ctx context.Context, _ *mcp.CallToolRequest, in ListIterationsInput) (*mcp.CallToolResult, server.ListResult[Iteration], error) {
-	out, err := s.ListIterations(ctx, in.Project, in.Team)
+	out, err := s.ListIterations(ctx, in.Project, in.Team, in.Timeframe)
 	return nil, server.List(out), err
 }
 

@@ -53,14 +53,21 @@ func (s *service) ListNamespaces(ctx context.Context, namespaceID string) ([]Sec
 }
 
 // ListAccessControlLists returns the access control lists for a security
-// namespace, optionally filtered by token and including extended info.
-func (s *service) ListAccessControlLists(ctx context.Context, namespaceID, token string, includeExtendedInfo bool) ([]AccessControlList, error) {
+// namespace, optionally filtered by token, a comma-separated list of identity
+// descriptors, including extended info, and recursing through child tokens.
+func (s *service) ListAccessControlLists(ctx context.Context, namespaceID, token string, includeExtendedInfo bool, descriptors string, recurse bool) ([]AccessControlList, error) {
 	q := url.Values{}
 	if token != "" {
 		q.Set("token", token)
 	}
 	if includeExtendedInfo {
 		q.Set("includeExtendedInfo", strconv.FormatBool(includeExtendedInfo))
+	}
+	if descriptors != "" {
+		q.Set("descriptors", descriptors)
+	}
+	if recurse {
+		q.Set("recurse", strconv.FormatBool(recurse))
 	}
 	var out client.List[AccessControlList]
 	path := "/_apis/accesscontrollists/" + url.PathEscape(namespaceID)

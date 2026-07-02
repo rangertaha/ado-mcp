@@ -114,14 +114,43 @@ func (s *service) ListDefinitions(ctx context.Context, project string) ([]Releas
 	return out.Value, nil
 }
 
-// ListReleases lists releases in a project, optionally filtered by definition ID.
-func (s *service) ListReleases(ctx context.Context, project string, definitionID, top int) ([]Release, error) {
+// ListReleases lists releases in a project, optionally filtered by definition
+// ID, creator, created-time range, status, environment status, source branch,
+// search text, tag, or query order.
+func (s *service) ListReleases(ctx context.Context, project string, definitionID, top int, createdBy, minCreatedTime, maxCreatedTime, statusFilter string, environmentStatusFilter int, sourceBranchFilter, searchText, tagFilter, queryOrder string) ([]Release, error) {
 	q := url.Values{}
 	if definitionID > 0 {
 		q.Set("definitionId", strconv.Itoa(definitionID))
 	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
+	}
+	if createdBy != "" {
+		q.Set("createdBy", createdBy)
+	}
+	if minCreatedTime != "" {
+		q.Set("minCreatedTime", minCreatedTime)
+	}
+	if maxCreatedTime != "" {
+		q.Set("maxCreatedTime", maxCreatedTime)
+	}
+	if statusFilter != "" {
+		q.Set("statusFilter", statusFilter)
+	}
+	if environmentStatusFilter > 0 {
+		q.Set("environmentStatusFilter", strconv.Itoa(environmentStatusFilter))
+	}
+	if sourceBranchFilter != "" {
+		q.Set("sourceBranchFilter", sourceBranchFilter)
+	}
+	if searchText != "" {
+		q.Set("searchText", searchText)
+	}
+	if tagFilter != "" {
+		q.Set("tagFilter", tagFilter)
+	}
+	if queryOrder != "" {
+		q.Set("queryOrder", queryOrder)
 	}
 	var out client.List[Release]
 	path := fmt.Sprintf("/%s/_apis/release/releases", url.PathEscape(project))
@@ -155,14 +184,34 @@ func (s *service) CreateRelease(ctx context.Context, project string, definitionI
 	return &out, nil
 }
 
-// ListDeployments lists deployments in a project, optionally filtered by definition ID.
-func (s *service) ListDeployments(ctx context.Context, project string, definitionID, top int) ([]Deployment, error) {
+// ListDeployments lists deployments in a project, optionally filtered by
+// definition ID, creator, started-time range, deployment status, operation
+// status, or source branch.
+func (s *service) ListDeployments(ctx context.Context, project string, definitionID, top int, createdBy, minStartedTime, maxStartedTime, deploymentStatus, operationStatus, sourceBranch string) ([]Deployment, error) {
 	q := url.Values{}
 	if definitionID > 0 {
 		q.Set("definitionId", strconv.Itoa(definitionID))
 	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
+	}
+	if createdBy != "" {
+		q.Set("createdBy", createdBy)
+	}
+	if minStartedTime != "" {
+		q.Set("minStartedTime", minStartedTime)
+	}
+	if maxStartedTime != "" {
+		q.Set("maxStartedTime", maxStartedTime)
+	}
+	if deploymentStatus != "" {
+		q.Set("deploymentStatus", deploymentStatus)
+	}
+	if operationStatus != "" {
+		q.Set("operationStatus", operationStatus)
+	}
+	if sourceBranch != "" {
+		q.Set("sourceBranch", sourceBranch)
 	}
 	var out client.List[Deployment]
 	path := fmt.Sprintf("/%s/_apis/release/deployments", url.PathEscape(project))
@@ -172,11 +221,15 @@ func (s *service) ListDeployments(ctx context.Context, project string, definitio
 	return out.Value, nil
 }
 
-// ListApprovals lists approvals in a project, optionally filtered by status.
-func (s *service) ListApprovals(ctx context.Context, project, statusFilter string) ([]Approval, error) {
+// ListApprovals lists approvals in a project, optionally filtered by status
+// or assignee.
+func (s *service) ListApprovals(ctx context.Context, project, statusFilter, assignedToFilter string) ([]Approval, error) {
 	q := url.Values{}
 	if statusFilter != "" {
 		q.Set("statusFilter", statusFilter)
+	}
+	if assignedToFilter != "" {
+		q.Set("assignedToFilter", assignedToFilter)
 	}
 	var out client.List[Approval]
 	path := fmt.Sprintf("/%s/_apis/release/approvals", url.PathEscape(project))

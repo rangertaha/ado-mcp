@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 )
 
 func TestDo_GETDecodesAndAddsAPIVersion(t *testing.T) {
@@ -167,6 +168,104 @@ func TestDo_NegotiatesAPIVersionOnMismatch(t *testing.T) {
 	}
 	if out["ok"] != true {
 		t.Errorf("unexpected body: %v", out)
+	}
+}
+
+func TestDo_CachesGETWithinTTL(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{"n":1}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"), WithCacheTTL(time.Minute))
+	for range 3 {
+		var out map[string]any
+		if err := c.GetJSON(context.Background(), "/x", nil, &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("expected 1 network call for repeated identical GETs, got %d", calls)
+	}
+}
+
+func TestDo_WriteInvalidatesCache(t *testing.T) {
+	var gets int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			gets++
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"), WithCacheTTL(time.Minute))
+	var out map[string]any
+	_ = c.GetJSON(context.Background(), "/x", nil, &out)
+	_ = c.GetJSON(context.Background(), "/x", nil, &out)
+	if gets != 1 {
+		t.Fatalf("expected the second GET to hit the cache, got %d network calls", gets)
+	}
+
+	if err := c.PostJSON(context.Background(), "/x", nil, map[string]string{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.GetJSON(context.Background(), "/x", nil, &out)
+	if gets != 2 {
+		t.Errorf("expected a write to invalidate the cache, got %d GET network calls", gets)
+	}
+}
+
+func TestDo_NoCacheByDefault(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	var out map[string]any
+	_ = c.GetJSON(context.Background(), "/x", nil, &out)
+	_ = c.GetJSON(context.Background(), "/x", nil, &out)
+	if calls != 2 {
+		t.Errorf("expected no caching without WithCacheTTL, got %d calls", calls)
+	}
+}
+
+func TestDo_NegotiatedVersionIsCachedForNextCall(t *testing.T) {
+	var versions []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v := r.URL.Query().Get("api-version")
+		versions = append(versions, v)
+		if v == "7.1" {
+			w.Header().Set("Api-Supported-Versions", "5.0,6.0,7.0,7.1-preview.1")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"message":"The requested REST API version of 7.1 is not supported."}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewPATAuthorizer("t"), WithAPIVersion("7.1"))
+	var out map[string]any
+	if err := c.GetJSON(context.Background(), "/_apis/audit/auditlog", nil, &out); err != nil {
+		t.Fatalf("first call: %v", err)
+	}
+	if err := c.GetJSON(context.Background(), "/_apis/audit/auditlog", nil, &out); err != nil {
+		t.Fatalf("second call: %v", err)
+	}
+	want := []string{"7.1", "7.1-preview.1", "7.1-preview.1"}
+	if len(versions) != len(want) {
+		t.Fatalf("expected sequence %v, got %v", want, versions)
+	}
+	for i := range want {
+		if versions[i] != want[i] {
+			t.Errorf("versions[%d] = %q, want %q (full sequence %v)", i, versions[i], want[i], versions)
+		}
 	}
 }
 

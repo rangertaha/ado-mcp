@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
 )
@@ -59,10 +60,24 @@ type GroupEntitlement struct {
 
 // --- Member entitlement operations ---
 
-// ListUsers returns a page of user entitlements for the organization.
-func (s *service) ListUsers(ctx context.Context) (*UserEntitlementList, error) {
+// ListUsers returns a page of user entitlements for the organization, optionally
+// filtered and paged via filter/top/skip/continuationToken.
+func (s *service) ListUsers(ctx context.Context, filter string, top, skip int, continuationToken string) (*UserEntitlementList, error) {
+	q := url.Values{}
+	if filter != "" {
+		q.Set("$filter", filter)
+	}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out UserEntitlementList
-	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/userentitlements", nil, &out, apiVersion); err != nil {
+	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/userentitlements", q, &out, apiVersion); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -78,12 +93,23 @@ func (s *service) GetUser(ctx context.Context, userID string) (*UserEntitlement,
 	return &out, nil
 }
 
-// ListGroups returns the group entitlements for the organization. Depending on
-// the API version the endpoint returns either a bare array or an envelope
-// ({"members":[...]} or {"value":[...]}); this handles all three.
-func (s *service) ListGroups(ctx context.Context) ([]GroupEntitlement, error) {
+// ListGroups returns the group entitlements for the organization, optionally
+// filtered and paged via filter/top/skip. Depending on the API version the
+// endpoint returns either a bare array or an envelope ({"members":[...]} or
+// {"value":[...]}); this handles all three.
+func (s *service) ListGroups(ctx context.Context, filter string, top, skip int) ([]GroupEntitlement, error) {
+	q := url.Values{}
+	if filter != "" {
+		q.Set("$filter", filter)
+	}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
+	}
 	var raw json.RawMessage
-	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/groupentitlements", nil, &raw, groupAPIVersion); err != nil {
+	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/groupentitlements", q, &raw, groupAPIVersion); err != nil {
 		return nil, err
 	}
 	// Try a bare array first, then the common envelopes.

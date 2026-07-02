@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // appName is the directory name created under the user's config directory.
@@ -30,7 +31,15 @@ const (
 	EnvToolsets       = "ADO_TOOLSETS"       // comma-separated toolset names, or "all"
 	EnvReadOnly       = "ADO_READONLY"       // "true" disables all write tools
 	EnvHome           = "ADO_MCP_HOME"       // overrides the application home directory
+	EnvCacheTTL       = "ADO_CACHE_TTL"      // GET response cache lifetime, e.g. "30s"; "0" or "off" disables
 )
+
+// defaultCacheTTL is how long GET responses are cached when ADO_CACHE_TTL is
+// unset. It is short enough that an agent session sees changes it makes
+// (writes clear the cache immediately; see internal/client) well before it
+// would matter, while still deduping the repeated list/lookup calls typical
+// of an agent working a single task.
+const defaultCacheTTL = 30 * time.Second
 
 // sevenPaceODataVersion is the default 7pace OData API version used when no
 // explicit SEVENPACE_API_BASE override is given.
@@ -70,6 +79,12 @@ type Config struct {
 
 	// DataDir is the data subdirectory within HomeDir (HomeDir/data).
 	DataDir string
+
+	// CacheTTL is how long GET responses from Azure DevOps and 7pace are
+	// cached in memory. Zero disables caching. Defaults to 30s; set
+	// ADO_CACHE_TTL=0 (or "off") to disable, or a duration string (e.g. "1m")
+	// to change it.
+	CacheTTL time.Duration
 }
 
 // resolveHome computes the application home directory: ADO_MCP_HOME if set,
@@ -170,9 +185,23 @@ func Load() (*Config, error) {
 		SevenPaceBase:  strings.TrimSpace(os.Getenv(EnvSevenPaceBase)),
 		Toolsets:       splitList(os.Getenv(EnvToolsets)),
 		ReadOnly:       isTruthy(os.Getenv(EnvReadOnly)),
+		CacheTTL:       defaultCacheTTL,
 	}
 
 	var errs []error
+	if v := strings.TrimSpace(os.Getenv(EnvCacheTTL)); v != "" {
+		switch {
+		case v == "0" || strings.EqualFold(v, "off"):
+			cfg.CacheTTL = 0
+		default:
+			d, err := time.ParseDuration(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s is not a valid duration: %q", EnvCacheTTL, v))
+			} else {
+				cfg.CacheTTL = d
+			}
+		}
+	}
 	if cfg.OrgURL == "" {
 		errs = append(errs, fmt.Errorf("%s is required (e.g. https://dev.azure.com/myorg)", EnvOrgURL))
 	} else if u, err := url.Parse(cfg.OrgURL); err != nil || u.Scheme == "" || u.Host == "" {

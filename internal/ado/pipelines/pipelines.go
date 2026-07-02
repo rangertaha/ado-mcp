@@ -161,14 +161,39 @@ func (s *service) RunPipeline(ctx context.Context, project string, pipelineID in
 
 // --- Build operations ---
 
-// ListBuilds returns builds in a project, optionally filtered by definition.
-func (s *service) ListBuilds(ctx context.Context, project string, definitionID, top int) ([]Build, error) {
+// ListBuilds returns builds in a project, optionally filtered by definition
+// and by requester, time range, status, result, reason, branch, or query order.
+func (s *service) ListBuilds(ctx context.Context, project string, definitionID, top int, requestedFor, minTime, maxTime, statusFilter, resultFilter, reasonFilter, branchName, queryOrder string) ([]Build, error) {
 	q := url.Values{}
 	if definitionID > 0 {
 		q.Set("definitions", strconv.Itoa(definitionID))
 	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
+	}
+	if requestedFor != "" {
+		q.Set("requestedFor", requestedFor)
+	}
+	if minTime != "" {
+		q.Set("minTime", minTime)
+	}
+	if maxTime != "" {
+		q.Set("maxTime", maxTime)
+	}
+	if statusFilter != "" {
+		q.Set("statusFilter", statusFilter)
+	}
+	if resultFilter != "" {
+		q.Set("resultFilter", resultFilter)
+	}
+	if reasonFilter != "" {
+		q.Set("reasonFilter", reasonFilter)
+	}
+	if branchName != "" {
+		q.Set("branchName", branchName)
+	}
+	if queryOrder != "" {
+		q.Set("queryOrder", queryOrder)
 	}
 	var out client.List[Build]
 	path := fmt.Sprintf("/%s/_apis/build/builds", url.PathEscape(project))
@@ -198,11 +223,19 @@ func (s *service) GetBuildLog(ctx context.Context, project string, buildID, logI
 	return raw.String(), nil
 }
 
-// ListDefinitions returns the build definitions in a project.
-func (s *service) ListDefinitions(ctx context.Context, project string) ([]Definition, error) {
+// ListDefinitions returns the build definitions in a project, optionally
+// filtered by name (supports wildcards) or folder path.
+func (s *service) ListDefinitions(ctx context.Context, project, name, path string) ([]Definition, error) {
+	q := url.Values{}
+	if name != "" {
+		q.Set("name", name)
+	}
+	if path != "" {
+		q.Set("path", path)
+	}
 	var out client.List[Definition]
-	path := fmt.Sprintf("/%s/_apis/build/definitions", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	apiPath := fmt.Sprintf("/%s/_apis/build/definitions", url.PathEscape(project))
+	if err := s.c.Org.GetJSON(ctx, apiPath, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

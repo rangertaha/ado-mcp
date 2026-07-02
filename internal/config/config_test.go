@@ -5,6 +5,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad_RequiredFields(t *testing.T) {
@@ -67,6 +68,47 @@ func TestLoad_PartialSevenPaceIsError(t *testing.T) {
 
 	if _, err := Load(); err == nil {
 		t.Fatal("expected error for partial 7pace config")
+	}
+}
+
+func TestLoad_CacheTTL(t *testing.T) {
+	t.Setenv(EnvOrgURL, "https://dev.azure.com/o")
+	t.Setenv(EnvPAT, "t")
+	t.Setenv(EnvSevenPaceOrg, "")
+	t.Setenv(EnvSevenPaceToken, "")
+
+	t.Setenv(EnvCacheTTL, "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CacheTTL != defaultCacheTTL {
+		t.Errorf("default CacheTTL = %v, want %v", cfg.CacheTTL, defaultCacheTTL)
+	}
+
+	t.Setenv(EnvCacheTTL, "1m")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CacheTTL != time.Minute {
+		t.Errorf("CacheTTL = %v, want 1m", cfg.CacheTTL)
+	}
+
+	for _, off := range []string{"0", "off", "OFF"} {
+		t.Setenv(EnvCacheTTL, off)
+		cfg, err = Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.CacheTTL != 0 {
+			t.Errorf("%s should disable caching, got %v", off, cfg.CacheTTL)
+		}
+	}
+
+	t.Setenv(EnvCacheTTL, "not-a-duration")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected error for invalid duration")
 	}
 }
 

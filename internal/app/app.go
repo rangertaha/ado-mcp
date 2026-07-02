@@ -40,6 +40,7 @@ import (
 	"github.com/rangertaha/ado-mcp/internal/ado/tfvc"
 	"github.com/rangertaha/ado-mcp/internal/ado/wiki"
 	"github.com/rangertaha/ado-mcp/internal/ado/wit"
+	"github.com/rangertaha/ado-mcp/internal/client"
 	"github.com/rangertaha/ado-mcp/internal/config"
 	"github.com/rangertaha/ado-mcp/internal/logs"
 	"github.com/rangertaha/ado-mcp/internal/prompts"
@@ -51,7 +52,7 @@ import (
 // the work-log journal, and prompts) and returns it with a cleanup function.
 // version is reported to clients.
 func Assemble(cfg *config.Config, version string) (*server.Server, func(), error) {
-	clients, err := ado.NewClients(cfg.OrgURL, cfg.PAT)
+	clients, err := ado.NewClients(cfg.OrgURL, cfg.PAT, client.WithCacheTTL(cfg.CacheTTL))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -67,7 +68,7 @@ func Assemble(cfg *config.Config, version string) (*server.Server, func(), error
 
 	// 7pace is registered only when configured and enabled.
 	if cfg.SevenPaceEnabled() && cfg.ToolsetEnabled(sevenpace.Name) {
-		sp, err := sevenpace.NewClient(cfg.SevenPaceBaseURL(), cfg.SevenPaceToken)
+		sp, err := sevenpace.NewClient(cfg.SevenPaceBaseURL(), cfg.SevenPaceToken, client.WithCacheTTL(cfg.CacheTTL))
 		if err != nil {
 			return nil, nil, err
 		}

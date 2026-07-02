@@ -186,11 +186,21 @@ func (s *service) GetRepository(ctx context.Context, project, repo string) (*Rep
 }
 
 // ListRefs returns refs (branches/tags) in a repository, optionally filtered
-// (e.g. filter="heads/" for branches, "tags/" for tags).
-func (s *service) ListRefs(ctx context.Context, project, repo, filter string) ([]Ref, error) {
+// (e.g. filter="heads/" for branches, "tags/" for tags), and optionally
+// including commit statuses and/or peeled tag object IDs.
+func (s *service) ListRefs(ctx context.Context, project, repo, filter string, includeStatuses, latestStatusesOnly, peelTags bool) ([]Ref, error) {
 	q := url.Values{}
 	if filter != "" {
 		q.Set("filter", filter)
+	}
+	if includeStatuses {
+		q.Set("includeStatuses", "true")
+	}
+	if latestStatusesOnly {
+		q.Set("latestStatusesOnly", "true")
+	}
+	if peelTags {
+		q.Set("peelTags", "true")
 	}
 	var out client.List[Ref]
 	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/refs", url.PathEscape(project), url.PathEscape(repo))
@@ -200,14 +210,30 @@ func (s *service) ListRefs(ctx context.Context, project, repo, filter string) ([
 	return out.Value, nil
 }
 
-// ListCommits returns commits in a repository, optionally restricted to a branch.
-func (s *service) ListCommits(ctx context.Context, project, repo, branch string, top int) ([]Commit, error) {
+// ListCommits returns commits in a repository, optionally restricted to a
+// branch, author, date range, or file/folder path, with paging via top/skip.
+func (s *service) ListCommits(ctx context.Context, project, repo, branch, author, fromDate, toDate, itemPath string, top, skip int) ([]Commit, error) {
 	q := url.Values{}
 	if branch != "" {
 		q.Set("searchCriteria.itemVersion.version", branch)
 	}
+	if author != "" {
+		q.Set("searchCriteria.author", author)
+	}
+	if fromDate != "" {
+		q.Set("searchCriteria.fromDate", fromDate)
+	}
+	if toDate != "" {
+		q.Set("searchCriteria.toDate", toDate)
+	}
+	if itemPath != "" {
+		q.Set("itemPath", itemPath)
+	}
 	if top > 0 {
 		q.Set("searchCriteria.$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
 	}
 	var out client.List[Commit]
 	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/commits", url.PathEscape(project), url.PathEscape(repo))
@@ -237,11 +263,18 @@ func (s *service) GetFile(ctx context.Context, project, repo, path, branch strin
 // --- Pull request operations ---
 
 // ListPullRequests returns pull requests in a repository filtered by status
-// ("active", "completed", "abandoned", or "all").
-func (s *service) ListPullRequests(ctx context.Context, project, repo, status string, top int) ([]PullRequest, error) {
+// ("active", "completed", "abandoned", or "all"), and optionally by creator
+// or reviewer identity ID.
+func (s *service) ListPullRequests(ctx context.Context, project, repo, status, creatorID, reviewerID string, top int) ([]PullRequest, error) {
 	q := url.Values{}
 	if status != "" {
 		q.Set("searchCriteria.status", status)
+	}
+	if creatorID != "" {
+		q.Set("searchCriteria.creatorId", creatorID)
+	}
+	if reviewerID != "" {
+		q.Set("searchCriteria.reviewerId", reviewerID)
 	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
@@ -373,7 +406,7 @@ type Push struct {
 // as the oldObjectId when pushing. Returns the zero SHA when the branch does not
 // yet exist (so a push can create it).
 func (s *service) branchHeadObjectID(ctx context.Context, project, repo, branch string) (string, error) {
-	refs, err := s.ListRefs(ctx, project, repo, "heads/"+branch)
+	refs, err := s.ListRefs(ctx, project, repo, "heads/"+branch, false, false, false)
 	if err != nil {
 		return "", err
 	}

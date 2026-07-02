@@ -19,11 +19,26 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
 // defaultTimeout bounds a single HTTP request.
 const defaultTimeout = 60 * time.Second
+
+// sharedTransport is the RoundTripper used by every Client unless overridden
+// with WithHTTPClient. Azure DevOps spreads its API across several hosts
+// (dev.azure.com, vssps, vsrm, feeds, ...), and a single ado-mcp process holds
+// one Client per host; http.DefaultTransport's MaxIdleConnsPerHost of 2 would
+// throttle concurrent tool calls that land on the same host, so this raises it.
+var sharedTransport = &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	MaxIdleConns:          100,
+	MaxIdleConnsPerHost:   20,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: 1 * time.Second,
+}
 
 // Authorizer applies authentication credentials to an outgoing request.
 type Authorizer interface {
@@ -38,7 +53,22 @@ type Client struct {
 	http       *http.Client
 	auth       Authorizer
 	userAgent  string
-	apiVersion string // default api-version query param; "" means none
+	apiVersion string        // default api-version query param; "" means none
+	cacheTTL   time.Duration // GET response cache lifetime; 0 disables caching
+
+	// versionCache remembers, per "METHOD path", the api-version that a prior
+	// request to that endpoint had to negotiate up to (see negotiateAPIVersion).
+	// Do consults it to skip the failing round-trip on repeat calls to the same
+	// endpoint. A stale or wrong guess is not a correctness risk: it is only
+	// ever used as the *initial* attempt, and Do's existing negotiate-on-400
+	// logic still runs and corrects it within the same call.
+	versionCache sync.Map // string -> string
+
+	// respCache holds cached GET responses, keyed by the full request URL.
+	// Entries are cleared entirely whenever a write (non-GET) request
+	// succeeds, so a read that follows a write never observes stale data
+	// older than the write itself.
+	respCache sync.Map // string -> cacheEntry
 }
 
 // Option configures a Client.
@@ -55,6 +85,12 @@ func WithUserAgent(ua string) Option { return func(c *Client) { c.userAgent = ua
 // encodes the version in the path and should leave it empty.
 func WithAPIVersion(v string) Option { return func(c *Client) { c.apiVersion = v } }
 
+// WithCacheTTL enables an in-memory cache for GET responses, valid for the
+// given duration. A zero duration (the default) disables caching. The cache
+// is invalidated in full whenever a write request through this Client
+// succeeds, so cached data is never older than the client's own last write.
+func WithCacheTTL(d time.Duration) Option { return func(c *Client) { c.cacheTTL = d } }
+
 // New creates a Client for the given base URL and Authorizer.
 func New(baseURL string, auth Authorizer, opts ...Option) (*Client, error) {
 	u, err := url.Parse(baseURL)
@@ -63,7 +99,7 @@ func New(baseURL string, auth Authorizer, opts ...Option) (*Client, error) {
 	}
 	c := &Client{
 		base:      u,
-		http:      &http.Client{Timeout: defaultTimeout},
+		http:      &http.Client{Timeout: defaultTimeout, Transport: sharedTransport},
 		auth:      auth,
 		userAgent: "ado-mcp",
 	}
@@ -141,6 +177,16 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 		}
 	}
 
+	// Proactively apply a previously negotiated api-version for this endpoint,
+	// unless the caller already pinned one explicitly. A wrong guess is
+	// self-correcting: the negotiation retry below still runs on a 400.
+	vkey := versionCacheKey(req.Method, req.Path)
+	if req.APIVersion == "" && req.Query.Get("api-version") == "" {
+		if v, ok := c.versionCache.Load(vkey); ok {
+			req.APIVersion = v.(string)
+		}
+	}
+
 	out, body, httpReq, err := c.do(ctx, req)
 	if err != nil {
 		return out, err
@@ -153,6 +199,9 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 			out, body, httpReq, err = c.do(ctx, req)
 			if err != nil {
 				return out, err
+			}
+			if out.StatusCode >= 200 && out.StatusCode < 300 {
+				c.versionCache.Store(vkey, alt)
 			}
 		}
 	}
@@ -176,13 +225,37 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	return out, nil
 }
 
+// cacheEntry is a cached GET response, valid until expires.
+type cacheEntry struct {
+	resp    *Response
+	body    []byte
+	expires time.Time
+}
+
 // do performs a single HTTP round-trip and returns the response metadata, the
 // raw body, and the *http.Request that was sent (for error context).
+//
+// GET responses are served from and stored in c.respCache when caching is
+// enabled (WithCacheTTL). Any successful write (non-GET) clears the cache
+// entirely, so a read following a write is never stale.
 func (c *Client) do(ctx context.Context, req Request) (*Response, []byte, *http.Request, error) {
 	httpReq, err := c.buildRequest(ctx, req)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+
+	cacheable := c.cacheTTL > 0 && req.Method == http.MethodGet
+	key := httpReq.URL.String()
+	if cacheable {
+		if v, ok := c.respCache.Load(key); ok {
+			e := v.(cacheEntry)
+			if time.Now().Before(e.expires) {
+				return e.resp, e.body, httpReq, nil
+			}
+			c.respCache.Delete(key)
+		}
+	}
+
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
 		return nil, nil, httpReq, fmt.Errorf("%s %s: %w", req.Method, httpReq.URL.Path, err)
@@ -198,6 +271,15 @@ func (c *Client) do(ctx context.Context, req Request) (*Response, []byte, *http.
 		Header:            resp.Header,
 		ContinuationToken: resp.Header.Get("x-ms-continuationtoken"),
 	}
+
+	success := out.StatusCode >= 200 && out.StatusCode < 300
+	switch {
+	case cacheable && success:
+		c.respCache.Store(key, cacheEntry{resp: out, body: body, expires: time.Now().Add(c.cacheTTL)})
+	case c.cacheTTL > 0 && req.Method != http.MethodGet && success:
+		c.respCache.Clear()
+	}
+
 	return out, body, httpReq, nil
 }
 
@@ -214,6 +296,9 @@ func (c *Client) effectiveVersion(req Request) string {
 	}
 	return c.apiVersion
 }
+
+// versionCacheKey identifies an endpoint for the negotiated api-version cache.
+func versionCacheKey(method, path string) string { return method + " " + path }
 
 // versionRetryable reports whether a request can be safely re-sent for version
 // negotiation. Requests with a streaming (io.Reader) body cannot, because the

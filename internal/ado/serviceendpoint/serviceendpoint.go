@@ -39,11 +39,26 @@ type ServiceEndpointType struct {
 	Description string `json:"description,omitempty"`
 }
 
-// ListEndpoints returns the service endpoints defined in the given project.
-func (s *service) ListEndpoints(ctx context.Context, project string) ([]ServiceEndpoint, error) {
+// ListEndpoints returns the service endpoints defined in the given project,
+// optionally filtered by endpoint type or authorization scheme, and
+// optionally including failed endpoints or extended details.
+func (s *service) ListEndpoints(ctx context.Context, project, endpointType, authSchemes string, includeFailed, includeDetails bool) ([]ServiceEndpoint, error) {
+	q := url.Values{}
+	if endpointType != "" {
+		q.Set("type", endpointType)
+	}
+	if authSchemes != "" {
+		q.Set("authSchemes", authSchemes)
+	}
+	if includeFailed {
+		q.Set("includeFailed", "true")
+	}
+	if includeDetails {
+		q.Set("includeDetails", "true")
+	}
 	var out client.List[ServiceEndpoint]
 	path := fmt.Sprintf("/%s/_apis/serviceendpoint/endpoints", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

@@ -16,7 +16,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	svc := &service{c: c}
 
 	server.Register(s, server.ToolDef{Name: "extension_list_installed", Title: "List installed extensions",
-		Description: "List all extensions installed in the Azure DevOps organization."}, svc.listInstalled)
+		Description: "List all extensions installed in the Azure DevOps organization, optionally including disabled extensions, extensions with errors, and extensions with installation issues."}, svc.listInstalled)
 
 	server.Register(s, server.ToolDef{Name: "extension_get", Title: "Get installed extension",
 		Description: "Get a single installed extension by its publisher and extension identifiers."}, svc.get)
@@ -33,10 +33,17 @@ type GetInput struct {
 	ExtensionID string `json:"extensionId" jsonschema:"identifier of the extension"`
 }
 
+// ListInstalledInput filters the installed extensions list.
+type ListInstalledInput struct {
+	IncludeDisabled           bool `json:"includeDisabled,omitempty" jsonschema:"include disabled extensions (optional)"`
+	IncludeErrors             bool `json:"includeErrors,omitempty" jsonschema:"include extensions with errors (optional)"`
+	IncludeInstallationIssues bool `json:"includeInstallationIssues,omitempty" jsonschema:"include extensions with installation issues (optional)"`
+}
+
 // --- Tool handlers ---
 
-func (s *service) listInstalled(ctx context.Context, _ *mcp.CallToolRequest, _ EmptyInput) (*mcp.CallToolResult, server.ListResult[InstalledExtension], error) {
-	out, err := s.ListInstalled(ctx)
+func (s *service) listInstalled(ctx context.Context, _ *mcp.CallToolRequest, in ListInstalledInput) (*mcp.CallToolResult, server.ListResult[InstalledExtension], error) {
+	out, err := s.ListInstalled(ctx, in.IncludeDisabled, in.IncludeErrors, in.IncludeInstallationIssues)
 	return nil, server.List(out), err
 }
 

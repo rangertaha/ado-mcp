@@ -16,9 +16,9 @@ func Register(s *server.Server, c *ado.Clients) {
 	svc := &service{c: c}
 
 	server.Register(s, server.ToolDef{Name: "graph_list_users", Title: "List users",
-		Description: "List the user subjects in the organization graph."}, svc.listUsers)
+		Description: "List the user subjects in the organization graph, optionally filtered by subject types (e.g. aad,vsts) and paged with a continuation token."}, svc.listUsers)
 	server.Register(s, server.ToolDef{Name: "graph_list_groups", Title: "List groups",
-		Description: "List the group subjects in the organization graph."}, svc.listGroups)
+		Description: "List the group subjects in the organization graph, optionally filtered by subject types (e.g. aad,vsts) and paged with a continuation token."}, svc.listGroups)
 	server.Register(s, server.ToolDef{Name: "graph_list_memberships", Title: "List memberships",
 		Description: "List the memberships of a subject (optionally up to containers or down to members)."}, svc.listMemberships)
 	server.Register(s, server.ToolDef{Name: "graph_add_membership", Title: "Add membership",
@@ -32,13 +32,25 @@ func Register(s *server.Server, c *ado.Clients) {
 // EmptyInput is used by tools that take no arguments.
 type EmptyInput struct{}
 
-func (s *service) listUsers(ctx context.Context, _ *mcp.CallToolRequest, _ EmptyInput) (*mcp.CallToolResult, server.ListResult[GraphUser], error) {
-	out, err := s.ListUsers(ctx)
+// ListUsersInput filters and pages the user subjects list.
+type ListUsersInput struct {
+	SubjectTypes      string `json:"subjectTypes,omitempty" jsonschema:"comma-separated list of subject type filters, e.g. 'aad,vsts' (optional)"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"continuation token from a previous response, used to fetch the next page (optional)"`
+}
+
+// ListGroupsInput filters and pages the group subjects list.
+type ListGroupsInput struct {
+	SubjectTypes      string `json:"subjectTypes,omitempty" jsonschema:"comma-separated list of subject type filters, e.g. 'aad,vsts' (optional)"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"continuation token from a previous response, used to fetch the next page (optional)"`
+}
+
+func (s *service) listUsers(ctx context.Context, _ *mcp.CallToolRequest, in ListUsersInput) (*mcp.CallToolResult, server.ListResult[GraphUser], error) {
+	out, err := s.ListUsers(ctx, in.SubjectTypes, in.ContinuationToken)
 	return nil, server.List(out), err
 }
 
-func (s *service) listGroups(ctx context.Context, _ *mcp.CallToolRequest, _ EmptyInput) (*mcp.CallToolResult, server.ListResult[GraphGroup], error) {
-	out, err := s.ListGroups(ctx)
+func (s *service) listGroups(ctx context.Context, _ *mcp.CallToolRequest, in ListGroupsInput) (*mcp.CallToolResult, server.ListResult[GraphGroup], error) {
+	out, err := s.ListGroups(ctx, in.SubjectTypes, in.ContinuationToken)
 	return nil, server.List(out), err
 }
 

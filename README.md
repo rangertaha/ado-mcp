@@ -83,6 +83,7 @@ A built-in workflow: keep a daily **work-log journal** (stored locally in SQLite
 - **Toolset filtering**: enable only the areas you need with `ADO_TOOLSETS` to keep the tool list focused.
 - **Multi-host aware**: transparently routes to the Azure DevOps service hosts (`dev.azure.com`, `vssps`, `vsrm`, `feeds`, `auditservice`, `almsearch`, `vsaex`, `extmgmt`, `advsec`).
 - **Built on the official SDK**: uses [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) (v1).
+- **Response caching**: GET responses are cached in memory for a short TTL (`ADO_CACHE_TTL`, default 30s) and any write instantly invalidates the cache, so repeated reads within a task are fast without risking stale data after a mutation.
 
 ## Configuration
 
@@ -98,6 +99,7 @@ All configuration is read from the environment.
 | `ADO_TOOLSETS`     |    no    | Comma-separated toolset names to enable, or `all` (default).                 |
 | `ADO_READONLY`     |    no    | Truthy (`1`, `true`, `yes`, `on`) to expose only read-only tools.            |
 | `ADO_MCP_HOME`     |    no    | Override the app directory (default: `<user config dir>/ado-mcp`, e.g. `~/.config/ado-mcp`). The work-log SQLite database lives in `data/` within it. |
+| `ADO_CACHE_TTL`    |    no    | How long GET responses are cached in memory, e.g. `1m`. `0` or `off` disables caching. Default: `30s`. Any write clears the cache immediately. |
 
 7pace is optional: its tools register only when `SEVENPACE_TOKEN` is set together with either `SEVENPACE_ORG` or `SEVENPACE_API_BASE`.
 
@@ -200,9 +202,9 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `core_get_project`: Get a single Azure DevOps project by name or ID.
 - `core_get_team`: Get a single team within a project by name or ID.
 - `core_list_processes`: List the process templates (e.g. Agile, Scrum, CMMI) available to the organization.
-- `core_list_projects`: List the team projects in the Azure DevOps organization.
-- `core_list_team_members`: List the members of a team within a project.
-- `core_list_teams`: List the teams within a project.
+- `core_list_projects`: List the team projects in the Azure DevOps organization, optionally filtered by state (e.g. wellFormed) and paged with top/skip.
+- `core_list_team_members`: List the members of a team within a project, paged with top/skip.
+- `core_list_teams`: List the teams within a project, optionally restricted to teams the caller is a member of, and paged with top/skip.
 
 ### wit
 - `wit_add_comment` **[write]**: Add a comment to a work item.
@@ -234,11 +236,11 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `git_get_pull_request`: Get a pull request by ID.
 - `git_get_repository`: Get a Git repository by name or ID.
 - `git_list_commit_statuses`: List the statuses posted against a commit.
-- `git_list_commits`: List commits in a repository, optionally on a specific branch.
+- `git_list_commits`: List commits in a repository, optionally on a specific branch, filtered by author or date range, restricted to a file/folder path, and paged with top/skip.
 - `git_list_pr_reviewers`: List the reviewers on a pull request and their votes.
 - `git_list_pr_threads`: List the comment threads on a pull request.
-- `git_list_pull_requests`: List pull requests in a repository, filtered by status (active, completed, abandoned, all).
-- `git_list_refs`: List refs in a repository. Use filter "heads/" for branches or "tags/" for tags.
+- `git_list_pull_requests`: List pull requests in a repository, filtered by status (active, completed, abandoned, all), and optionally by creator or reviewer identity ID.
+- `git_list_refs`: List refs in a repository. Use filter "heads/" for branches or "tags/" for tags. Optionally include commit statuses (and limit to the latest per pipeline) or peel annotated tags to their target commit.
 - `git_list_repositories`: List the Git repositories in a project.
 - `git_push_file` **[write]**: Add, edit, or delete a single file on a branch in one commit (push). changeType is add, edit, or delete; the branch tip is resolved automatically.
 - `git_remove_pr_reviewer` **[write]**: Remove a reviewer from a pull request.
@@ -265,11 +267,11 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `release_create_release` **[write]**: Create a new release from a release definition.
 - `release_deploy_environment` **[write]**: Start a deployment of a release to an environment.
 - `release_get_release`: Get a single release by ID.
-- `release_list_approvals`: List release approvals in a project, optionally filtered by status.
+- `release_list_approvals`: List release approvals in a project, optionally filtered by status or assignee.
 - `release_list_definitions`: List the release definitions in a project.
-- `release_list_deployments`: List deployments in a project, optionally filtered by release definition.
+- `release_list_deployments`: List deployments in a project, optionally filtered by release definition, creator, started-time range, deployment status, operation status, or source branch.
 - `release_list_manual_interventions`: List the manual interventions for a release.
-- `release_list_releases`: List releases in a project, optionally filtered by release definition.
+- `release_list_releases`: List releases in a project, optionally filtered by release definition, creator, created-time range, status, environment status, source branch, search text, tag, or query order.
 - `release_update_approval` **[write]**: Approve or reject a release approval.
 - `release_update_manual_intervention` **[write]**: Approve or reject a manual intervention in a release.
 
@@ -280,8 +282,8 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `test_get_run`: Get a single test run by ID.
 - `test_list_cases`: List the test cases in a test suite.
 - `test_list_plans`: List the test plans in a project.
-- `test_list_results`: List the results for a test run.
-- `test_list_runs`: List the test runs in a project.
+- `test_list_results`: List the results for a test run, with paging via top/skip and optional details to include (e.g. Iterations, WorkItems).
+- `test_list_runs`: List the test runs in a project, optionally restricted to a test plan, filtered by automated status or state, and paged via top/skip.
 - `test_list_suites`: List the test suites in a test plan.
 - `test_update_run` **[write]**: Update the state of a test run (e.g. InProgress, Completed, Aborted).
 
@@ -293,7 +295,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `boards_list_backlogs`: List the backlog levels configured for a team.
 - `boards_list_board_charts`: List the charts available for a board.
 - `boards_list_boards`: List the boards available to a team.
-- `boards_list_iterations`: List the iterations (sprints) assigned to a team.
+- `boards_list_iterations`: List the iterations (sprints) assigned to a team, optionally filtered by timeframe (current, past, or future).
 
 ### artifacts
 - `artifacts_get_feed`: Get a single packaging feed by its ID or name.
@@ -301,7 +303,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `artifacts_list_feed_views`: List the views defined on a packaging feed.
 - `artifacts_list_feeds`: List the Azure Artifacts packaging feeds available to the caller.
 - `artifacts_list_package_versions`: List the published versions of a package in a feed.
-- `artifacts_list_packages`: List the packages contained in a feed.
+- `artifacts_list_packages`: List the packages contained in a feed, optionally filtered by name or protocol type, including all versions and/or deleted packages, and paged with top/skip.
 
 ### wiki
 - `wiki_append_to_page` **[write]**: Append content to an existing wiki page (creating it if absent) without resending the whole page. Useful for adding changelog entries, notes, or sections.
@@ -322,13 +324,13 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 ### graph
 - `graph_add_membership` **[write]**: Create a membership relating a subject to a container.
 - `graph_get_descriptor`: Resolve a storage key (subject id) to its graph descriptor.
-- `graph_list_groups`: List the group subjects in the organization graph.
+- `graph_list_groups`: List the group subjects in the organization graph, optionally filtered by subject types (e.g. aad,vsts) and paged with a continuation token.
 - `graph_list_memberships`: List the memberships of a subject (optionally up to containers or down to members).
-- `graph_list_users`: List the user subjects in the organization graph.
+- `graph_list_users`: List the user subjects in the organization graph, optionally filtered by subject types (e.g. aad,vsts) and paged with a continuation token.
 - `graph_remove_membership` **[write]**: Remove a membership relating a subject to a container.
 
 ### security
-- `security_list_access_control_lists`: List the access control lists for a security namespace, optionally filtered by token.
+- `security_list_access_control_lists`: List the access control lists for a security namespace, optionally filtered by token or a comma-separated list of identity descriptors, optionally recursing through child tokens.
 - `security_list_namespaces`: List the security namespaces in the organization, optionally filtered by namespace ID.
 - `security_remove_access_control_lists` **[write]**: Remove the access control lists for the given tokens in a security namespace.
 - `security_set_access_control_entries` **[write]**: Add or update access control entries on the ACL for a token in a security namespace.
@@ -339,7 +341,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `servicehooks_get_subscription`: Get a single service hook subscription by ID.
 - `servicehooks_list_consumers`: List the available service hook consumers in the organization.
 - `servicehooks_list_publishers`: List the available service hook publishers in the organization.
-- `servicehooks_list_subscriptions`: List the service hook subscriptions in the organization.
+- `servicehooks_list_subscriptions`: List the service hook subscriptions in the organization, optionally filtered by publisher, event type, consumer, or consumer action.
 
 ### dashboards
 - `dashboards_create_dashboard` **[write]**: Create a new dashboard for a team within a project.
@@ -349,33 +351,33 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `dashboards_list_widgets`: List the widgets on a dashboard.
 
 ### audit
-- `audit_query_log`: Query the organization-level Azure DevOps audit log. Returns a single page of decorated audit log entries; more pages may exist.
+- `audit_query_log`: Query the organization-level Azure DevOps audit log. Returns a single page of decorated audit log entries; more pages may exist. Pass continuationToken to page past the first batch.
 
 ### dtask
 - `dtask_create_environment` **[write]**: Create a deployment environment within a project.
 - `dtask_create_variable_group` **[write]**: Create a variable group within a project from a raw body.
 - `dtask_get_environment`: Get a single deployment environment by its ID.
 - `dtask_get_variable_group`: Get a single variable group by its ID.
-- `dtask_list_agent_pools`: List the organization-level agent pools.
+- `dtask_list_agent_pools`: List the organization-level agent pools, optionally filtered by pool name and/or pool type (e.g. "automation" or "deployment").
 - `dtask_list_environments`: List the deployment environments within a project.
-- `dtask_list_secure_files`: List the secure files within a project.
-- `dtask_list_variable_groups`: List the variable groups within a project.
+- `dtask_list_secure_files`: List the secure files within a project, optionally filtered by a name pattern (supports wildcards).
+- `dtask_list_variable_groups`: List the variable groups within a project, optionally filtered by group name and/or action filter (e.g. "manage").
 
 ### serviceendpoint
 - `serviceendpoint_get`: Get a single service endpoint by ID within a project.
-- `serviceendpoint_list`: List the service endpoints (service connections) in a project.
+- `serviceendpoint_list`: List the service endpoints (service connections) in a project, optionally filtered by type or authorization scheme, and optionally including failed endpoints or extended details.
 - `serviceendpoint_list_types`: List the available service endpoint types.
 
 ### policy
 - `policy_create_configuration` **[write]**: Create a new policy configuration within a project.
 - `policy_get_configuration`: Get a single policy configuration by its ID.
-- `policy_list_configurations`: List the policy configurations for a project.
+- `policy_list_configurations`: List the policy configurations for a project, optionally filtered by repository, ref name, or policy type.
 - `policy_list_types`: List the policy types available within a project.
 
 ### search
-- `search_code`: Full-text search across source code in the organization, optionally scoped to a project.
-- `search_wiki`: Full-text search across wiki pages in the organization, optionally scoped to a project.
-- `search_work_items`: Full-text search across work items in the organization, optionally scoped to a project.
+- `search_code`: Full-text search across source code in the organization, optionally scoped to one or more projects, repositories, paths, or branches (comma-separated for multiple), sorted, faceted, and paged with top/skip.
+- `search_wiki`: Full-text search across wiki pages in the organization, optionally scoped to one or more projects or wikis (comma-separated for multiple), sorted, faceted, and paged with top/skip.
+- `search_work_items`: Full-text search across work items in the organization, optionally scoped to one or more projects and filtered by work item type, state, assigned-to identity, or area path (comma-separated for multiple), sorted, faceted, and paged with top/skip.
 
 ### processes
 - `processes_get`: Get a single process by its process type ID.
@@ -383,31 +385,31 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `processes_list_behaviors`: List the behaviors defined within a process.
 - `processes_list_fields`: List the fields of a work item type within a process.
 - `processes_list_states`: List the workflow states of a work item type within a process.
-- `processes_list_work_item_types`: List the work item types defined within a process.
+- `processes_list_work_item_types`: List the work item types defined within a process, optionally expanding additional details (e.g. states).
 
 ### entitlement
 - `entitlement_get_user`: Get the access-level entitlement for a single user by entitlement id.
-- `entitlement_list_groups`: List group entitlements (licensing rules) for the organization.
-- `entitlement_list_users`: List user access-level entitlements (licensing) for the organization.
+- `entitlement_list_groups`: List group entitlements (licensing rules) for the organization, optionally filtered ($filter) or paged (top/skip).
+- `entitlement_list_users`: List user access-level entitlements (licensing) for the organization, optionally filtered ($filter), paged (top/skip), or continued via a continuation token.
 
 ### notification
 - `notification_get_subscription`: Get a single notification subscription by ID.
 - `notification_list_event_types`: List the available notification event types in the organization.
-- `notification_list_subscriptions`: List the notification subscriptions in the organization.
+- `notification_list_subscriptions`: List the notification subscriptions in the organization, optionally filtered by target identity, publisher, or subscriber, and optionally including subscriptions otherwise unavailable to the caller.
 
 ### extension
 - `extension_get`: Get a single installed extension by its publisher and extension identifiers.
-- `extension_list_installed`: List all extensions installed in the Azure DevOps organization.
+- `extension_list_installed`: List all extensions installed in the Azure DevOps organization, optionally including disabled extensions, extensions with errors, and extensions with installation issues.
 
 ### tfvc
 - `tfvc_get_changeset`: Get a single TFVC changeset by ID.
 - `tfvc_get_item`: Get a TFVC item at the given path, including its content.
 - `tfvc_list_branches`: List the TFVC branches, including child branches.
-- `tfvc_list_changesets`: List TFVC changesets, optionally filtered by item path.
+- `tfvc_list_changesets`: List TFVC changesets, optionally filtered by item path, author, date range, or version, with paging via top/skip.
 
 ### advsec
 - `advsec_get_alert`: Get a single Azure DevOps Advanced Security alert by its numeric ID.
-- `advsec_list_alerts`: List Azure DevOps Advanced Security alerts for a repository, optionally filtered by alert type (code, secret or dependency).
+- `advsec_list_alerts`: List Azure DevOps Advanced Security alerts for a repository, optionally filtered by alert type (code, secret or dependency), state, severity, git ref, or restricted to the default branch, and paged via a continuation token.
 
 ### approvals
 - `approvals_get`: Get a pipeline run approval by its identifier.
@@ -415,7 +417,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `approvals_update` **[write]**: Approve or reject a pending pipeline run approval.
 
 ### identities
-- `identities_read`: Look up legacy identities by search filter (e.g. 'General', 'DisplayName', 'AccountName'), filter value or descriptors.
+- `identities_read`: Look up legacy identities by search filter (e.g. 'General', 'DisplayName', 'AccountName'), filter value or descriptors, optionally including membership data (queryMembership: None, Direct, or Expanded).
 
 ### operations
 - `operations_get`: Get the status of a long-running asynchronous Azure DevOps operation by its operation ID.

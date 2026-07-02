@@ -16,7 +16,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	svc := &service{c: c}
 
 	server.Register(s, server.ToolDef{Name: "serviceendpoint_list", Title: "List service endpoints",
-		Description: "List the service endpoints (service connections) in a project."}, svc.list)
+		Description: "List the service endpoints (service connections) in a project, optionally filtered by type or authorization scheme, and optionally including failed endpoints or extended details."}, svc.list)
 	server.Register(s, server.ToolDef{Name: "serviceendpoint_get", Title: "Get service endpoint",
 		Description: "Get a single service endpoint by ID within a project."}, svc.get)
 	server.Register(s, server.ToolDef{Name: "serviceendpoint_list_types", Title: "List service endpoint types",
@@ -28,7 +28,11 @@ type EmptyInput struct{}
 
 // ListInput identifies the project whose service endpoints to list.
 type ListInput struct {
-	Project string `json:"project" jsonschema:"the project ID or name"`
+	Project        string `json:"project" jsonschema:"the project ID or name"`
+	Type           string `json:"type,omitempty" jsonschema:"filter by service endpoint type, e.g. github, azurerm (optional)"`
+	AuthSchemes    string `json:"authSchemes,omitempty" jsonschema:"filter by authorization scheme (optional)"`
+	IncludeFailed  bool   `json:"includeFailed,omitempty" jsonschema:"include failed service endpoints (optional)"`
+	IncludeDetails bool   `json:"includeDetails,omitempty" jsonschema:"include extended details for each service endpoint (optional)"`
 }
 
 // GetInput identifies a service endpoint to retrieve.
@@ -38,7 +42,7 @@ type GetInput struct {
 }
 
 func (s *service) list(ctx context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, server.ListResult[ServiceEndpoint], error) {
-	out, err := s.ListEndpoints(ctx, in.Project)
+	out, err := s.ListEndpoints(ctx, in.Project, in.Type, in.AuthSchemes, in.IncludeFailed, in.IncludeDetails)
 	return nil, server.List(out), err
 }
 

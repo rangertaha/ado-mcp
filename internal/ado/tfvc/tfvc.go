@@ -53,14 +53,39 @@ type TfvcItem struct {
 
 // --- TFVC operations ---
 
-// ListChangesets returns TFVC changesets, optionally filtered by item path.
-func (s *service) ListChangesets(ctx context.Context, itemPath string, top int) ([]Changeset, error) {
+// ListChangesets returns TFVC changesets, optionally filtered by item path,
+// author, date range, version, and paged via top/skip.
+func (s *service) ListChangesets(ctx context.Context, itemPath, author, fromDate, toDate, version, versionType string, followRenames, includeLinks bool, top, skip int) ([]Changeset, error) {
 	q := url.Values{}
 	if itemPath != "" {
 		q.Set("searchCriteria.itemPath", itemPath)
 	}
+	if author != "" {
+		q.Set("searchCriteria.author", author)
+	}
+	if fromDate != "" {
+		q.Set("searchCriteria.fromDate", fromDate)
+	}
+	if toDate != "" {
+		q.Set("searchCriteria.toDate", toDate)
+	}
+	if version != "" {
+		q.Set("searchCriteria.version", version)
+	}
+	if versionType != "" {
+		q.Set("searchCriteria.versionType", versionType)
+	}
+	if followRenames {
+		q.Set("searchCriteria.followRenames", "true")
+	}
+	if includeLinks {
+		q.Set("includeLinks", "true")
+	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
 	}
 	var out client.List[Changeset]
 	if err := s.c.Org.GetJSON(ctx, "/_apis/tfvc/changesets", q, &out); err != nil {

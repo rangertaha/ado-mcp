@@ -90,11 +90,16 @@ func (s *service) ListBacklogWorkItems(ctx context.Context, project, team, backl
 	return out.Value, nil
 }
 
-// ListIterations lists the iterations assigned to a team.
-func (s *service) ListIterations(ctx context.Context, project, team string) ([]Iteration, error) {
+// ListIterations lists the iterations assigned to a team, optionally filtered
+// by timeframe ("current", "past", or "future").
+func (s *service) ListIterations(ctx context.Context, project, team, timeframe string) ([]Iteration, error) {
+	q := url.Values{}
+	if timeframe != "" {
+		q.Set("$timeframe", timeframe)
+	}
 	var out client.List[Iteration]
 	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings/iterations", url.PathEscape(project), url.PathEscape(team))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil

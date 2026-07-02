@@ -12,6 +12,7 @@ All configuration is read from the environment.
 | `ADO_TOOLSETS`     |    no    | Comma-separated toolset names to enable, or `all` (default).                 |
 | `ADO_READONLY`     |    no    | Truthy (`1`, `true`, `yes`, `on`) to expose only read-only tools.            |
 | `ADO_MCP_HOME`     |    no    | Override the app directory (default: `<user config dir>/ado-mcp`, e.g. `~/.config/ado-mcp`). The work-log SQLite database lives in `data/` within it. |
+| `ADO_CACHE_TTL`    |    no    | How long GET responses are cached in memory, e.g. `1m`. `0` or `off` disables caching. Default: `30s`. Any write clears the cache immediately. |
 
 7pace is optional: its tools register only when `SEVENPACE_TOKEN` is set together with either `SEVENPACE_ORG` or `SEVENPACE_API_BASE`.
 

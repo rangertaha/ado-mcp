@@ -5,6 +5,7 @@ package processes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,8 +59,8 @@ func TestList_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusInternalServerError {
@@ -114,8 +115,8 @@ func TestGet_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusNotFound {
@@ -173,8 +174,8 @@ func TestListWorkItemTypes_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusBadRequest {
@@ -215,8 +216,8 @@ func TestListFields_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusNotFound {
@@ -257,8 +258,8 @@ func TestListStates_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusNotFound {
@@ -299,8 +300,8 @@ func TestListBehaviors_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusInternalServerError {
@@ -386,8 +387,8 @@ func TestCreate_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusBadRequest {
@@ -429,8 +430,8 @@ func TestDelete_PropagatesAPIError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusForbidden {
@@ -507,8 +508,8 @@ func TestAddField_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusConflict {
@@ -605,8 +606,8 @@ func TestAddWorkItemType_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusBadRequest {
@@ -729,8 +730,8 @@ func TestCreateBehavior_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusConflict {
@@ -772,8 +773,8 @@ func TestDeleteBehavior_PropagatesAPIError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusForbidden {

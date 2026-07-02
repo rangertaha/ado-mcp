@@ -69,12 +69,12 @@ func TestPullRequestStats_SingleRepoError(t *testing.T) {
 // repository and skip (rather than abort on) one whose PRs can't be read.
 func TestPullRequestStats_ProjectAggregatesAndSkipsFailures(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/proj/_apis/git/repositories":
+		switch r.URL.Path {
+		case "/proj/_apis/git/repositories":
 			_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"r1","name":"Repo1"},{"id":"r2","name":"Repo2"}]}`))
-		case r.URL.Path == "/proj/_apis/git/repositories/r1/pullrequests":
+		case "/proj/_apis/git/repositories/r1/pullrequests":
 			_, _ = w.Write([]byte(`{"count":1,"value":[{"pullRequestId":1,"status":"active","createdBy":{"displayName":"Ada","uniqueName":"ada@x"}}]}`))
-		case r.URL.Path == "/proj/_apis/git/repositories/r2/pullrequests":
+		case "/proj/_apis/git/repositories/r2/pullrequests":
 			http.Error(w, `{"message":"disabled repo"}`, http.StatusNotFound)
 		default:
 			t.Errorf("unexpected path %q", r.URL.Path)

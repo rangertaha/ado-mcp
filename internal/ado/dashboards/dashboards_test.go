@@ -5,6 +5,7 @@ package dashboards
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -72,8 +73,8 @@ func TestListDashboards_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusNotFound {
@@ -135,8 +136,8 @@ func TestGetDashboard_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusNotFound {
@@ -183,8 +184,8 @@ func TestCreateDashboard_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusBadRequest {
@@ -223,8 +224,8 @@ func TestDeleteDashboard_PropagatesAPIError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusForbidden {
@@ -279,8 +280,8 @@ func TestListWidgets_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusInternalServerError {

@@ -361,7 +361,7 @@ func (s *service) restoreWorkItem(ctx context.Context, _ *mcp.CallToolRequest, i
 func (s *service) batchUpdate(ctx context.Context, _ *mcp.CallToolRequest, in BatchUpdateInput) (*mcp.CallToolResult, server.ListResult[map[string]any], error) {
 	items := make([]BatchUpdateItem, len(in.Items))
 	for i, item := range in.Items {
-		items[i] = BatchUpdateItem{ID: item.ID, Fields: item.Fields}
+		items[i] = BatchUpdateItem(item)
 	}
 	out, err := s.BatchUpdate(ctx, items)
 	return nil, server.List(out), err

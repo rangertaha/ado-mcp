@@ -15,14 +15,14 @@ import (
 func TestWorkItemStatsForQuery_DefaultQueryAndTally(t *testing.T) {
 	var gotWIQL string
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/proj/_apis/wit/wiql":
+		switch r.URL.Path {
+		case "/proj/_apis/wit/wiql":
 			var body map[string]string
 			b, _ := io.ReadAll(r.Body)
 			_ = json.Unmarshal(b, &body)
 			gotWIQL = body["query"]
 			_, _ = w.Write([]byte(`{"workItems":[{"id":1},{"id":2}]}`))
-		case r.URL.Path == "/_apis/wit/workitems":
+		case "/_apis/wit/workitems":
 			if r.URL.Query().Get("ids") != "1,2" {
 				t.Errorf("ids = %q", r.URL.Query().Get("ids"))
 			}

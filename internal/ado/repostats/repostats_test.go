@@ -189,12 +189,12 @@ func TestRepoStats_Error(t *testing.T) {
 // count (rather than abort on) a repository whose commits can't be read.
 func TestProjectStats_AggregatesAcrossReposAndSkipsFailures(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/proj/_apis/git/repositories":
+		switch r.URL.Path {
+		case "/proj/_apis/git/repositories":
 			_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"r1","name":"Repo1"},{"id":"r2","name":"Repo2"}]}`))
-		case r.URL.Path == "/proj/_apis/git/repositories/r1/commits":
+		case "/proj/_apis/git/repositories/r1/commits":
 			_, _ = w.Write([]byte(`{"count":1,"value":[{"commitId":"a","author":{"name":"Ada","email":"ada@x"}}]}`))
-		case r.URL.Path == "/proj/_apis/git/repositories/r2/commits":
+		case "/proj/_apis/git/repositories/r2/commits":
 			http.Error(w, `{"message":"disabled repo"}`, http.StatusNotFound)
 		default:
 			t.Errorf("unexpected path %q", r.URL.Path)
@@ -228,14 +228,14 @@ func TestProjectStats_ListReposError(t *testing.T) {
 // OrgStats must aggregate across every project and every repository within it.
 func TestOrgStats_AggregatesAcrossProjectsAndRepos(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/_apis/projects":
+		switch r.URL.Path {
+		case "/_apis/projects":
 			_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"p1","name":"P1"},{"id":"p2","name":"P2"}]}`))
-		case r.URL.Path == "/p1/_apis/git/repositories":
+		case "/p1/_apis/git/repositories":
 			_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"r1","name":"Repo1"}]}`))
-		case r.URL.Path == "/p1/_apis/git/repositories/r1/commits":
+		case "/p1/_apis/git/repositories/r1/commits":
 			_, _ = w.Write([]byte(`{"count":1,"value":[{"commitId":"a","author":{"name":"Ada","email":"ada@x"}}]}`))
-		case r.URL.Path == "/p2/_apis/git/repositories":
+		case "/p2/_apis/git/repositories":
 			http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
 		default:
 			t.Errorf("unexpected path %q", r.URL.Path)

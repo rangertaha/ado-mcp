@@ -5,6 +5,7 @@ package approvals
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -59,8 +60,8 @@ func TestGet_PropagatesAPIError(t *testing.T) {
 	if out != nil {
 		t.Errorf("expected nil result on error, got %+v", out)
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusNotFound {
@@ -351,8 +352,8 @@ func TestDeleteCheckConfiguration_PropagatesAPIError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	apiErr, ok := err.(*client.APIError)
-	if !ok {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *client.APIError, got %T (%v)", err, err)
 	}
 	if apiErr.StatusCode != http.StatusConflict {

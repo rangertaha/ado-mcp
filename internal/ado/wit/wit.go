@@ -88,10 +88,15 @@ type Field struct {
 }
 
 // patchOp is a single JSON Patch operation for work item create/update.
+//
+// Value intentionally has no "omitempty": every call site always sets it,
+// and omitting it would silently turn an explicit JSON null (e.g. a caller
+// clearing a field) into a patch op with no "value" key at all, which is
+// invalid for "add"/"replace" per RFC 6902.
 type patchOp struct {
 	Op    string `json:"op"`
 	Path  string `json:"path"`
-	Value any    `json:"value,omitempty"`
+	Value any    `json:"value"`
 }
 
 // Tag is a work item tag.

@@ -196,7 +196,7 @@ func (s *service) ListDeploymentGroups(ctx context.Context, project, name string
 func (s *service) GetDeploymentGroup(ctx context.Context, project string, deploymentGroupID int, includeTargets bool) (*DeploymentGroup, error) {
 	q := url.Values{}
 	if includeTargets {
-		q.Set("expands", "machines")
+		q.Set("expand", "machines")
 	}
 	var out DeploymentGroup
 	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups/%s",

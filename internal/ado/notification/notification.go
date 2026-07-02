@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package notification exposes the Azure DevOps Notification service:
-// listing and inspecting notification subscriptions and the available
-// notification event types for the organization.
+// listing, inspecting, creating, updating, and deleting notification
+// subscriptions, and listing the available notification event types for
+// the organization.
 package notification
 
 import (

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// Package serviceendpoint provides read-only access to Azure DevOps service
-// endpoints (service connections) and the available endpoint types.
+// Package serviceendpoint exposes Azure DevOps service endpoints (service
+// connections): listing, getting, creating, updating, and deleting them,
+// plus the available endpoint types.
 package serviceendpoint
 
 import (

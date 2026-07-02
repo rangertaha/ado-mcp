@@ -506,7 +506,10 @@ func (s *service) GetAnnotatedTag(ctx context.Context, project, repo, objectID s
 }
 
 // CreateAnnotatedTag creates a new annotated tag pointing at a target object
-// (usually a commit SHA).
+// (usually a commit SHA). Creating the tag object alone does not make it
+// visible anywhere (not to git fetch, git_list_refs, or the ADO UI) — a
+// "refs/tags/{name}" ref must also point at the *tag object's own* ID, the
+// same two-step pattern CreateBranch uses for refs/heads.
 func (s *service) CreateAnnotatedTag(ctx context.Context, project, repo, name, targetObjectID, message string) (*AnnotatedTag, error) {
 	body := map[string]any{
 		"name":         name,
@@ -520,6 +523,18 @@ func (s *service) CreateAnnotatedTag(ctx context.Context, project, repo, name, t
 	if err := s.c.Org.PostJSON(ctx, path, nil, body, &t); err != nil {
 		return nil, err
 	}
+
+	refBody := []map[string]any{{
+		"name":        "refs/tags/" + name,
+		"oldObjectId": "0000000000000000000000000000000000000000",
+		"newObjectId": t.ObjectID,
+	}}
+	var refOut client.List[UpdateRefResult]
+	refPath := fmt.Sprintf("/%s/_apis/git/repositories/%s/refs", url.PathEscape(project), url.PathEscape(repo))
+	if err := s.c.Org.PostJSON(ctx, refPath, nil, refBody, &refOut); err != nil {
+		return nil, fmt.Errorf("tag object created but creating refs/tags/%s failed: %w", name, err)
+	}
+
 	return &t, nil
 }
 

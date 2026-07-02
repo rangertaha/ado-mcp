@@ -41,6 +41,18 @@ type PolicyType struct {
 	Description string `json:"description,omitempty"`
 }
 
+// PolicyEvaluationRecord is the pass/fail result of a single policy
+// configuration evaluated against an artifact (e.g. a pull request).
+type PolicyEvaluationRecord struct {
+	EvaluationID  string              `json:"evaluationId,omitempty"`
+	ArtifactID    string              `json:"artifactId,omitempty"`
+	Configuration PolicyConfiguration `json:"configuration"`
+	Status        string              `json:"status,omitempty"`
+	StartedDate   string              `json:"startedDate,omitempty"`
+	CompletedDate string              `json:"completedDate,omitempty"`
+	Context       any                 `json:"context,omitempty"`
+}
+
 // --- Operations ---
 
 // ListConfigurations returns the policy configurations for a project,
@@ -92,4 +104,35 @@ func (s *service) CreateConfiguration(ctx context.Context, project string, body 
 		return nil, err
 	}
 	return &out, nil
+}
+
+// UpdateConfiguration updates an existing policy configuration within a project.
+func (s *service) UpdateConfiguration(ctx context.Context, project string, configurationID int, body map[string]any) (*PolicyConfiguration, error) {
+	var out PolicyConfiguration
+	path := fmt.Sprintf("/%s/_apis/policy/configurations/%d", url.PathEscape(project), configurationID)
+	if err := s.c.Org.PutJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteConfiguration deletes a policy configuration by its ID.
+func (s *service) DeleteConfiguration(ctx context.Context, project string, configurationID int) error {
+	path := fmt.Sprintf("/%s/_apis/policy/configurations/%d", url.PathEscape(project), configurationID)
+	return s.c.Org.Delete(ctx, path, nil, nil)
+}
+
+// ListEvaluations returns the policy evaluation results for a pull request,
+// identified by the documented artifact ID format
+// vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestId}.
+func (s *service) ListEvaluations(ctx context.Context, project, projectID string, pullRequestID int) ([]PolicyEvaluationRecord, error) {
+	artifactID := fmt.Sprintf("vstfs:///CodeReview/CodeReviewId/%s/%d", projectID, pullRequestID)
+	q := url.Values{}
+	q.Set("artifactId", artifactID)
+	var out client.List[PolicyEvaluationRecord]
+	path := fmt.Sprintf("/%s/_apis/policy/evaluations", url.PathEscape(project))
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
 }

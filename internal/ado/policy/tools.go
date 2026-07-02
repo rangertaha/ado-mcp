@@ -39,6 +39,29 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Create a new policy configuration within a project.",
 		Write:       true,
 	}, svc.createConfiguration)
+
+	server.Register(s, server.ToolDef{
+		Name:        "policy_update_configuration",
+		Title:       "Update policy configuration",
+		Description: "Update an existing policy configuration within a project from a raw body (isEnabled, isBlocking, type, settings, etc.).",
+		Write:       true,
+		Idempotent:  true,
+	}, svc.updateConfiguration)
+
+	server.Register(s, server.ToolDef{
+		Name:        "policy_delete_configuration",
+		Title:       "Delete policy configuration",
+		Description: "Delete a policy configuration from a project.",
+		Write:       true,
+		Destructive: true,
+		Idempotent:  true,
+	}, svc.deleteConfiguration)
+
+	server.Register(s, server.ToolDef{
+		Name:        "policy_list_evaluations",
+		Title:       "List policy evaluations",
+		Description: "List the policy evaluation results (pass/fail status of each required policy) for a pull request.",
+	}, svc.listEvaluations)
 }
 
 // ListConfigurationsInput selects the project whose policy configurations are listed.
@@ -84,4 +107,43 @@ type CreateConfigurationInput struct {
 func (s *service) createConfiguration(ctx context.Context, _ *mcp.CallToolRequest, in CreateConfigurationInput) (*mcp.CallToolResult, *PolicyConfiguration, error) {
 	out, err := s.CreateConfiguration(ctx, in.Project, in.Body)
 	return nil, out, err
+}
+
+// UpdateConfigurationInput carries the project, configuration ID, and raw
+// policy configuration body to update.
+type UpdateConfigurationInput struct {
+	Project         string         `json:"project" jsonschema:"project name or ID"`
+	ConfigurationID int            `json:"configurationId" jsonschema:"the policy configuration ID"`
+	Body            map[string]any `json:"body" jsonschema:"the full policy configuration body (type, settings, isEnabled, isBlocking)"`
+}
+
+func (s *service) updateConfiguration(ctx context.Context, _ *mcp.CallToolRequest, in UpdateConfigurationInput) (*mcp.CallToolResult, *PolicyConfiguration, error) {
+	out, err := s.UpdateConfiguration(ctx, in.Project, in.ConfigurationID, in.Body)
+	return nil, out, err
+}
+
+// DeleteConfigurationInput identifies the policy configuration to delete.
+type DeleteConfigurationInput struct {
+	Project         string `json:"project" jsonschema:"project name or ID"`
+	ConfigurationID int    `json:"configurationId" jsonschema:"the policy configuration ID"`
+}
+
+func (s *service) deleteConfiguration(ctx context.Context, _ *mcp.CallToolRequest, in DeleteConfigurationInput) (*mcp.CallToolResult, *struct{}, error) {
+	if err := s.DeleteConfiguration(ctx, in.Project, in.ConfigurationID); err != nil {
+		return nil, nil, err
+	}
+	return nil, &struct{}{}, nil
+}
+
+// ListEvaluationsInput identifies the pull request whose policy evaluation
+// results are listed.
+type ListEvaluationsInput struct {
+	Project       string `json:"project" jsonschema:"project name or ID"`
+	ProjectID     string `json:"projectId" jsonschema:"the project's GUID (not its name) — use core_get_project to look it up"`
+	PullRequestID int    `json:"pullRequestId" jsonschema:"the pull request ID"`
+}
+
+func (s *service) listEvaluations(ctx context.Context, _ *mcp.CallToolRequest, in ListEvaluationsInput) (*mcp.CallToolResult, server.ListResult[PolicyEvaluationRecord], error) {
+	out, err := s.ListEvaluations(ctx, in.Project, in.ProjectID, in.PullRequestID)
+	return nil, server.List(out), err
 }

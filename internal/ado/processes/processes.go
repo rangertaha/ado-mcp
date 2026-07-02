@@ -17,6 +17,14 @@ import (
 // Name is the toolset name used for enable/disable filtering.
 const Name = "processes"
 
+// apiVersion is the preview API version required by the process
+// customization write endpoints (create/delete process, add work item types,
+// add fields, manage behaviors). This is a best-effort guess ("7.1-preview.2",
+// matching the generation other Azure DevOps process customization APIs in
+// this codebase commonly use, e.g. approvals/graph/extension) and may need
+// adjustment against a live org.
+const apiVersion = "7.1-preview.2"
+
 // service wraps the Azure DevOps clients for process operations.
 type service struct {
 	c *ado.Clients
@@ -139,4 +147,121 @@ func (s *service) ListBehaviors(ctx context.Context, processTypeID string) ([]Be
 		return nil, err
 	}
 	return out.Value, nil
+}
+
+// Create creates a new inherited process from a parent process (e.g. Agile,
+// Scrum, CMMI, Basic; obtain the parent's process type ID via List). extra
+// carries any additional fields the caller wants merged into the request body.
+func (s *service) Create(ctx context.Context, name, description, parentProcessTypeID string, extra map[string]any) (*Process, error) {
+	body := map[string]any{
+		"name":                name,
+		"description":         description,
+		"parentProcessTypeId": parentProcessTypeID,
+	}
+	for k, v := range extra {
+		body[k] = v
+	}
+	var out Process
+	if err := s.c.Org.PostJSONVersion(ctx, "/_apis/work/processes", body, &out, apiVersion); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Delete removes a process by its process type ID.
+func (s *service) Delete(ctx context.Context, processTypeID string) error {
+	path := fmt.Sprintf("/_apis/work/processes/%s", url.PathEscape(processTypeID))
+	_, err := s.c.Org.Do(ctx, client.Request{
+		Method:     "DELETE",
+		Path:       path,
+		APIVersion: apiVersion,
+	})
+	return err
+}
+
+// AddField adds a field to a work item type within a process. extra carries
+// any additional fields the caller wants merged into the request body.
+func (s *service) AddField(ctx context.Context, processID, witRefName, fieldRefName string, required bool, extra map[string]any) (*ProcessField, error) {
+	body := map[string]any{
+		"referenceName": fieldRefName,
+		"required":      required,
+	}
+	for k, v := range extra {
+		body[k] = v
+	}
+	var out ProcessField
+	path := fmt.Sprintf("/_apis/work/processes/%s/workItemTypes/%s/fields",
+		url.PathEscape(processID), url.PathEscape(witRefName))
+	if err := s.c.Org.PostJSONVersion(ctx, path, body, &out, apiVersion); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AddWorkItemType adds a new work item type to a process. description, color,
+// icon, and inheritsFrom are only included in the request body when
+// non-empty. extra carries any additional fields the caller wants merged in.
+func (s *service) AddWorkItemType(ctx context.Context, processID, name, description, color, icon, inheritsFrom string, extra map[string]any) (*ProcessWorkItemType, error) {
+	body := map[string]any{
+		"name":       name,
+		"isDisabled": false,
+	}
+	if description != "" {
+		body["description"] = description
+	}
+	if color != "" {
+		body["color"] = color
+	}
+	if icon != "" {
+		body["icon"] = icon
+	}
+	if inheritsFrom != "" {
+		body["inheritsFrom"] = inheritsFrom
+	}
+	for k, v := range extra {
+		body[k] = v
+	}
+	var out ProcessWorkItemType
+	path := fmt.Sprintf("/_apis/work/processes/%s/workItemTypes", url.PathEscape(processID))
+	if err := s.c.Org.PostJSONVersion(ctx, path, body, &out, apiVersion); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateBehavior adds a behavior to a process. color is only included when
+// non-empty; inheritsFrom, when non-empty, is sent as the behavior's
+// inherited "inherits.behaviorRefName". extra carries any additional fields
+// the caller wants merged into the request body.
+func (s *service) CreateBehavior(ctx context.Context, processID, name, color, inheritsFrom string, extra map[string]any) (*Behavior, error) {
+	body := map[string]any{
+		"name": name,
+	}
+	if color != "" {
+		body["color"] = color
+	}
+	if inheritsFrom != "" {
+		body["inherits"] = map[string]any{"behaviorRefName": inheritsFrom}
+	}
+	for k, v := range extra {
+		body[k] = v
+	}
+	var out Behavior
+	path := fmt.Sprintf("/_apis/work/processes/%s/behaviors", url.PathEscape(processID))
+	if err := s.c.Org.PostJSONVersion(ctx, path, body, &out, apiVersion); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteBehavior removes a behavior from a process.
+func (s *service) DeleteBehavior(ctx context.Context, processID, behaviorRefName string) error {
+	path := fmt.Sprintf("/_apis/work/processes/%s/behaviors/%s",
+		url.PathEscape(processID), url.PathEscape(behaviorRefName))
+	_, err := s.c.Org.Do(ctx, client.Request{
+		Method:     "DELETE",
+		Path:       path,
+		APIVersion: apiVersion,
+	})
+	return err
 }

@@ -35,6 +35,24 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Update the state of a test run (e.g. InProgress, Completed, Aborted).", Write: true, Idempotent: true}, svc.updateRun)
 	server.Register(s, server.ToolDef{Name: "test_add_results", Title: "Add test results",
 		Description: "Add test results to a test run.", Write: true}, svc.addResults)
+	server.Register(s, server.ToolDef{Name: "test_add_suite_cases", Title: "Add suite test cases",
+		Description: "Add existing test case work items to a test suite.", Write: true, Idempotent: true}, svc.addSuiteCases)
+	server.Register(s, server.ToolDef{Name: "test_remove_suite_cases", Title: "Remove suite test cases",
+		Description: "Remove test cases from a test suite.", Write: true, Destructive: true, Idempotent: true}, svc.removeSuiteCases)
+	server.Register(s, server.ToolDef{Name: "test_list_points", Title: "List test points",
+		Description: "List the test points (one per test case + configuration combination) in a suite."}, svc.listPoints)
+	server.Register(s, server.ToolDef{Name: "test_update_points", Title: "Update test points",
+		Description: "Update the outcome of one or more test points (e.g. mark as Passed, Failed, Blocked).", Write: true, Idempotent: true}, svc.updatePoints)
+	server.Register(s, server.ToolDef{Name: "test_list_configurations", Title: "List test configurations",
+		Description: "List the test configurations in a project."}, svc.listConfigurations)
+	server.Register(s, server.ToolDef{Name: "test_get_configuration", Title: "Get test configuration",
+		Description: "Get a single test configuration by ID."}, svc.getConfiguration)
+	server.Register(s, server.ToolDef{Name: "test_create_configuration", Title: "Create test configuration",
+		Description: "Create a test configuration.", Write: true}, svc.createConfiguration)
+	server.Register(s, server.ToolDef{Name: "test_update_configuration", Title: "Update test configuration",
+		Description: "Update a test configuration.", Write: true, Idempotent: true}, svc.updateConfiguration)
+	server.Register(s, server.ToolDef{Name: "test_delete_configuration", Title: "Delete test configuration",
+		Description: "Delete a test configuration.", Write: true, Destructive: true, Idempotent: true}, svc.deleteConfiguration)
 }
 
 // ListPlansInput selects a project.
@@ -156,4 +174,129 @@ type AddResultsInput struct {
 func (s *service) addResults(ctx context.Context, _ *mcp.CallToolRequest, in AddResultsInput) (*mcp.CallToolResult, server.ListResult[any], error) {
 	out, err := s.AddResults(ctx, in.Project, in.RunID, in.Results)
 	return nil, server.List(out), err
+}
+
+// AddSuiteCasesInput identifies a test suite and the test cases to add to it.
+type AddSuiteCasesInput struct {
+	Project     string `json:"project" jsonschema:"project name or ID"`
+	PlanID      int    `json:"planId" jsonschema:"the test plan ID"`
+	SuiteID     int    `json:"suiteId" jsonschema:"the test suite ID"`
+	TestCaseIDs string `json:"testCaseIds" jsonschema:"comma-separated list of test case work item IDs to add"`
+}
+
+func (s *service) addSuiteCases(ctx context.Context, _ *mcp.CallToolRequest, in AddSuiteCasesInput) (*mcp.CallToolResult, server.ListResult[TestCase], error) {
+	out, err := s.AddSuiteCases(ctx, in.Project, in.PlanID, in.SuiteID, in.TestCaseIDs)
+	return nil, server.List(out), err
+}
+
+// RemoveSuiteCasesInput identifies a test suite and the test cases to remove
+// from it.
+type RemoveSuiteCasesInput struct {
+	Project     string `json:"project" jsonschema:"project name or ID"`
+	PlanID      int    `json:"planId" jsonschema:"the test plan ID"`
+	SuiteID     int    `json:"suiteId" jsonschema:"the test suite ID"`
+	TestCaseIDs string `json:"testCaseIds" jsonschema:"comma-separated list of test case work item IDs to remove"`
+}
+
+func (s *service) removeSuiteCases(ctx context.Context, _ *mcp.CallToolRequest, in RemoveSuiteCasesInput) (*mcp.CallToolResult, *struct{}, error) {
+	if err := s.RemoveSuiteCases(ctx, in.Project, in.PlanID, in.SuiteID, in.TestCaseIDs); err != nil {
+		return nil, nil, err
+	}
+	return nil, &struct{}{}, nil
+}
+
+// ListPointsInput identifies a test suite whose test points are listed, with
+// optional filtering and paging.
+type ListPointsInput struct {
+	Project    string `json:"project" jsonschema:"project name or ID"`
+	PlanID     int    `json:"planId" jsonschema:"the test plan ID"`
+	SuiteID    int    `json:"suiteId" jsonschema:"the test suite ID"`
+	TestCaseID string `json:"testCaseId,omitempty" jsonschema:"restrict to test points for this test case work item ID (optional)"`
+	Top        int    `json:"top,omitempty" jsonschema:"maximum number of test points (optional)"`
+	Skip       int    `json:"skip,omitempty" jsonschema:"number of test points to skip, for paging (optional)"`
+}
+
+func (s *service) listPoints(ctx context.Context, _ *mcp.CallToolRequest, in ListPointsInput) (*mcp.CallToolResult, server.ListResult[TestPoint], error) {
+	out, err := s.ListPoints(ctx, in.Project, in.PlanID, in.SuiteID, in.TestCaseID, in.Top, in.Skip)
+	return nil, server.List(out), err
+}
+
+// UpdatePointsInput identifies one or more test points and their new outcome.
+type UpdatePointsInput struct {
+	Project  string `json:"project" jsonschema:"project name or ID"`
+	PlanID   int    `json:"planId" jsonschema:"the test plan ID"`
+	SuiteID  int    `json:"suiteId" jsonschema:"the test suite ID"`
+	PointIDs string `json:"pointIds" jsonschema:"comma-separated list of test point IDs to update"`
+	Outcome  string `json:"outcome,omitempty" jsonschema:"the new outcome, e.g. Passed, Failed, Blocked (optional)"`
+}
+
+func (s *service) updatePoints(ctx context.Context, _ *mcp.CallToolRequest, in UpdatePointsInput) (*mcp.CallToolResult, server.ListResult[TestPoint], error) {
+	out, err := s.UpdatePoints(ctx, in.Project, in.PlanID, in.SuiteID, in.PointIDs, in.Outcome)
+	return nil, server.List(out), err
+}
+
+// ListConfigurationsInput selects a project and optionally pages the test
+// configurations.
+type ListConfigurationsInput struct {
+	Project string `json:"project" jsonschema:"project name or ID"`
+	Top     int    `json:"top,omitempty" jsonschema:"maximum number of test configurations (optional)"`
+	Skip    int    `json:"skip,omitempty" jsonschema:"number of test configurations to skip, for paging (optional)"`
+}
+
+func (s *service) listConfigurations(ctx context.Context, _ *mcp.CallToolRequest, in ListConfigurationsInput) (*mcp.CallToolResult, server.ListResult[TestConfiguration], error) {
+	out, err := s.ListConfigurations(ctx, in.Project, in.Top, in.Skip)
+	return nil, server.List(out), err
+}
+
+// GetConfigurationInput identifies a test configuration.
+type GetConfigurationInput struct {
+	Project         string `json:"project" jsonschema:"project name or ID"`
+	ConfigurationID int    `json:"configurationId" jsonschema:"the test configuration ID"`
+}
+
+func (s *service) getConfiguration(ctx context.Context, _ *mcp.CallToolRequest, in GetConfigurationInput) (*mcp.CallToolResult, *TestConfiguration, error) {
+	out, err := s.GetConfiguration(ctx, in.Project, in.ConfigurationID)
+	return nil, out, err
+}
+
+// CreateConfigurationInput specifies the test configuration to create. Values
+// is a simple name->value map, e.g. {"Browser": "Chrome"}.
+type CreateConfigurationInput struct {
+	Project     string            `json:"project" jsonschema:"project name or ID"`
+	Name        string            `json:"name" jsonschema:"the name of the test configuration"`
+	Description string            `json:"description,omitempty" jsonschema:"a description of the test configuration (optional)"`
+	Values      map[string]string `json:"values,omitempty" jsonschema:"configuration variable name/value pairs, e.g. {\"Browser\": \"Chrome\"} (optional)"`
+}
+
+func (s *service) createConfiguration(ctx context.Context, _ *mcp.CallToolRequest, in CreateConfigurationInput) (*mcp.CallToolResult, *TestConfiguration, error) {
+	out, err := s.CreateConfiguration(ctx, in.Project, in.Name, in.Description, in.Values)
+	return nil, out, err
+}
+
+// UpdateConfigurationInput specifies the test configuration and the fields to
+// change. Only non-empty fields are sent.
+type UpdateConfigurationInput struct {
+	Project         string            `json:"project" jsonschema:"project name or ID"`
+	ConfigurationID int               `json:"configurationId" jsonschema:"the test configuration ID"`
+	Name            string            `json:"name,omitempty" jsonschema:"the new name of the test configuration (optional)"`
+	Description     string            `json:"description,omitempty" jsonschema:"the new description of the test configuration (optional)"`
+	Values          map[string]string `json:"values,omitempty" jsonschema:"the new configuration variable name/value pairs (optional)"`
+}
+
+func (s *service) updateConfiguration(ctx context.Context, _ *mcp.CallToolRequest, in UpdateConfigurationInput) (*mcp.CallToolResult, *TestConfiguration, error) {
+	out, err := s.UpdateConfiguration(ctx, in.Project, in.ConfigurationID, in.Name, in.Description, in.Values)
+	return nil, out, err
+}
+
+// DeleteConfigurationInput identifies the test configuration to delete.
+type DeleteConfigurationInput struct {
+	Project         string `json:"project" jsonschema:"project name or ID"`
+	ConfigurationID int    `json:"configurationId" jsonschema:"the test configuration ID"`
+}
+
+func (s *service) deleteConfiguration(ctx context.Context, _ *mcp.CallToolRequest, in DeleteConfigurationInput) (*mcp.CallToolResult, *struct{}, error) {
+	if err := s.DeleteConfiguration(ctx, in.Project, in.ConfigurationID); err != nil {
+		return nil, nil, err
+	}
+	return nil, &struct{}{}, nil
 }

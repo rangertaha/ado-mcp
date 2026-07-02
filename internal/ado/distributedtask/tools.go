@@ -64,6 +64,40 @@ func Register(s *server.Server, c *ado.Clients) {
 		Title:       "List secure files",
 		Description: "List the secure files within a project, optionally filtered by a name pattern (supports wildcards).",
 	}, svc.listSecureFiles)
+
+	server.Register(s, server.ToolDef{
+		Name:        "dtask_list_deployment_groups",
+		Title:       "List deployment groups",
+		Description: "List the deployment groups within a project, optionally filtered by name.",
+	}, svc.listDeploymentGroups)
+
+	server.Register(s, server.ToolDef{
+		Name:        "dtask_get_deployment_group",
+		Title:       "Get deployment group",
+		Description: "Get a single deployment group by its ID, optionally including its target machines.",
+	}, svc.getDeploymentGroup)
+
+	server.Register(s, server.ToolDef{
+		Name:        "dtask_create_deployment_group",
+		Title:       "Create deployment group",
+		Description: "Create a deployment group within a project.",
+		Write:       true,
+	}, svc.createDeploymentGroup)
+
+	server.Register(s, server.ToolDef{
+		Name:        "dtask_delete_deployment_group",
+		Title:       "Delete deployment group",
+		Description: "Delete a deployment group by its ID.",
+		Write:       true,
+		Destructive: true,
+		Idempotent:  true,
+	}, svc.deleteDeploymentGroup)
+
+	server.Register(s, server.ToolDef{
+		Name:        "dtask_list_deployment_group_targets",
+		Title:       "List deployment group targets",
+		Description: "List the target machines registered in a deployment group.",
+	}, svc.listDeploymentGroupTargets)
 }
 
 // ListVariableGroupsInput selects the project whose variable groups are listed.
@@ -152,5 +186,66 @@ type ListSecureFilesInput struct {
 
 func (s *service) listSecureFiles(ctx context.Context, _ *mcp.CallToolRequest, in ListSecureFilesInput) (*mcp.CallToolResult, server.ListResult[SecureFile], error) {
 	out, err := s.ListSecureFiles(ctx, in.Project, in.NamePattern)
+	return nil, server.List(out), err
+}
+
+// ListDeploymentGroupsInput selects the project whose deployment groups are listed.
+type ListDeploymentGroupsInput struct {
+	Project string `json:"project" jsonschema:"project name or ID"`
+	Name    string `json:"name,omitempty" jsonschema:"filter to the deployment group with this name (optional)"`
+}
+
+func (s *service) listDeploymentGroups(ctx context.Context, _ *mcp.CallToolRequest, in ListDeploymentGroupsInput) (*mcp.CallToolResult, server.ListResult[DeploymentGroup], error) {
+	out, err := s.ListDeploymentGroups(ctx, in.Project, in.Name)
+	return nil, server.List(out), err
+}
+
+// GetDeploymentGroupInput identifies a single deployment group.
+type GetDeploymentGroupInput struct {
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	DeploymentGroupID int    `json:"deploymentGroupId" jsonschema:"the deployment group ID"`
+	IncludeTargets    bool   `json:"includeTargets,omitempty" jsonschema:"include the deployment group's target machines (optional)"`
+}
+
+func (s *service) getDeploymentGroup(ctx context.Context, _ *mcp.CallToolRequest, in GetDeploymentGroupInput) (*mcp.CallToolResult, *DeploymentGroup, error) {
+	out, err := s.GetDeploymentGroup(ctx, in.Project, in.DeploymentGroupID, in.IncludeTargets)
+	return nil, out, err
+}
+
+// CreateDeploymentGroupInput names the deployment group to create within a project.
+type CreateDeploymentGroupInput struct {
+	Project     string `json:"project" jsonschema:"project name or ID"`
+	Name        string `json:"name" jsonschema:"the name of the deployment group"`
+	Description string `json:"description,omitempty" jsonschema:"an optional description for the deployment group"`
+}
+
+func (s *service) createDeploymentGroup(ctx context.Context, _ *mcp.CallToolRequest, in CreateDeploymentGroupInput) (*mcp.CallToolResult, *DeploymentGroup, error) {
+	out, err := s.CreateDeploymentGroup(ctx, in.Project, in.Name, in.Description)
+	return nil, out, err
+}
+
+// DeleteDeploymentGroupInput identifies the deployment group to delete.
+type DeleteDeploymentGroupInput struct {
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	DeploymentGroupID int    `json:"deploymentGroupId" jsonschema:"the deployment group ID"`
+}
+
+func (s *service) deleteDeploymentGroup(ctx context.Context, _ *mcp.CallToolRequest, in DeleteDeploymentGroupInput) (*mcp.CallToolResult, *struct{}, error) {
+	if err := s.DeleteDeploymentGroup(ctx, in.Project, in.DeploymentGroupID); err != nil {
+		return nil, nil, err
+	}
+	return nil, &struct{}{}, nil
+}
+
+// ListDeploymentGroupTargetsInput selects the deployment group whose targets are listed.
+type ListDeploymentGroupTargetsInput struct {
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	DeploymentGroupID int    `json:"deploymentGroupId" jsonschema:"the deployment group ID"`
+	Top               int    `json:"top,omitempty" jsonschema:"maximum number of targets to return (optional)"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"continuation token from a previous response, used to fetch the next page (optional)"`
+}
+
+func (s *service) listDeploymentGroupTargets(ctx context.Context, _ *mcp.CallToolRequest, in ListDeploymentGroupTargetsInput) (*mcp.CallToolResult, server.ListResult[DeploymentMachine], error) {
+	out, err := s.ListDeploymentGroupTargets(ctx, in.Project, in.DeploymentGroupID, in.Top, in.ContinuationToken)
 	return nil, server.List(out), err
 }

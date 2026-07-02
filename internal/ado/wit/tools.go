@@ -69,6 +69,30 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "List the saved queries and query folders in a project. Optionally expand to a given depth.",
 	}, svc.listQueries)
 
+	server.Register(s, server.ToolDef{
+		Name:        "wit_list_revisions",
+		Title:       "List work item revisions",
+		Description: "List all revisions of a work item, optionally paginated with top/skip.",
+	}, svc.listRevisions)
+
+	server.Register(s, server.ToolDef{
+		Name:        "wit_get_revision",
+		Title:       "Get work item revision",
+		Description: "Get a single specific revision of a work item.",
+	}, svc.getRevision)
+
+	server.Register(s, server.ToolDef{
+		Name:        "wit_list_deleted_work_items",
+		Title:       "List deleted work items",
+		Description: "List the work items in a project's recycle bin.",
+	}, svc.listDeletedWorkItems)
+
+	server.Register(s, server.ToolDef{
+		Name:        "wit_get_deleted_work_item",
+		Title:       "Get deleted work item",
+		Description: "Get a single deleted work item from a project's recycle bin by ID.",
+	}, svc.getDeletedWorkItem)
+
 	// --- Write tools ---
 
 	server.Register(s, server.ToolDef{
@@ -124,6 +148,21 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Upload an attachment and get a reference URL. Binary content must be base64-encoded. Then call wit_add_relation with rel=\"AttachedFile\" and the returned url to attach it to a work item.",
 		Write:       true,
 	}, svc.createAttachment)
+
+	server.Register(s, server.ToolDef{
+		Name:        "wit_restore_work_item",
+		Title:       "Restore deleted work item",
+		Description: "Restore a work item from a project's recycle bin.",
+		Write:       true,
+		Idempotent:  true,
+	}, svc.restoreWorkItem)
+
+	server.Register(s, server.ToolDef{
+		Name:        "wit_batch_update",
+		Title:       "Batch update work items",
+		Description: "Update fields on multiple work items in a single request. Provide a list of items, each with an id and fields keyed by reference name to set.",
+		Write:       true,
+	}, svc.batchUpdate)
 }
 
 // --- Tool input types ---
@@ -207,6 +246,38 @@ type DeleteTagInput struct {
 	Tag     string `json:"tag" jsonschema:"tag ID or name"`
 }
 
+// ListRevisionsInput identifies a work item whose revisions should be listed.
+type ListRevisionsInput struct {
+	Project string `json:"project,omitempty" jsonschema:"project name or ID (optional)"`
+	ID      int    `json:"id" jsonschema:"work item ID"`
+	Top     int    `json:"top,omitempty" jsonschema:"maximum number of revisions to return (optional)"`
+	Skip    int    `json:"skip,omitempty" jsonschema:"number of revisions to skip (optional)"`
+}
+
+// GetRevisionInput identifies a single revision of a work item.
+type GetRevisionInput struct {
+	Project        string `json:"project,omitempty" jsonschema:"project name or ID (optional)"`
+	ID             int    `json:"id" jsonschema:"work item ID"`
+	RevisionNumber int    `json:"revisionNumber" jsonschema:"revision number to fetch"`
+}
+
+// DeletedWorkItemInput identifies a deleted work item in a project's recycle bin.
+type DeletedWorkItemInput struct {
+	Project string `json:"project" jsonschema:"project name or ID"`
+	ID      int    `json:"id" jsonschema:"work item ID"`
+}
+
+// BatchUpdateInput describes a batch of work item field updates.
+type BatchUpdateInput struct {
+	Items []BatchUpdateItemInput `json:"items" jsonschema:"work items to update, each with an id and fields to set"`
+}
+
+// BatchUpdateItemInput describes field changes for one work item in a batch update.
+type BatchUpdateItemInput struct {
+	ID     int            `json:"id" jsonschema:"work item ID"`
+	Fields map[string]any `json:"fields" jsonschema:"field values keyed by reference name to set"`
+}
+
 // AddRelationInput describes a relation to add to a work item.
 type AddRelationInput struct {
 	ID      int    `json:"id" jsonschema:"work item ID"`
@@ -259,6 +330,40 @@ func (s *service) listClassificationNodes(ctx context.Context, _ *mcp.CallToolRe
 
 func (s *service) listQueries(ctx context.Context, _ *mcp.CallToolRequest, in ListQueriesInput) (*mcp.CallToolResult, server.ListResult[Query], error) {
 	out, err := s.ListQueries(ctx, in.Project, in.Depth)
+	return nil, server.List(out), err
+}
+
+func (s *service) listRevisions(ctx context.Context, _ *mcp.CallToolRequest, in ListRevisionsInput) (*mcp.CallToolResult, server.ListResult[WorkItem], error) {
+	out, err := s.ListRevisions(ctx, in.Project, in.ID, in.Top, in.Skip)
+	return nil, server.List(out), err
+}
+
+func (s *service) getRevision(ctx context.Context, _ *mcp.CallToolRequest, in GetRevisionInput) (*mcp.CallToolResult, *WorkItem, error) {
+	out, err := s.GetRevision(ctx, in.Project, in.ID, in.RevisionNumber)
+	return nil, out, err
+}
+
+func (s *service) listDeletedWorkItems(ctx context.Context, _ *mcp.CallToolRequest, in ProjectInput) (*mcp.CallToolResult, server.ListResult[DeletedWorkItem], error) {
+	out, err := s.ListDeletedWorkItems(ctx, in.Project)
+	return nil, server.List(out), err
+}
+
+func (s *service) getDeletedWorkItem(ctx context.Context, _ *mcp.CallToolRequest, in DeletedWorkItemInput) (*mcp.CallToolResult, *DeletedWorkItem, error) {
+	out, err := s.GetDeletedWorkItem(ctx, in.Project, in.ID)
+	return nil, out, err
+}
+
+func (s *service) restoreWorkItem(ctx context.Context, _ *mcp.CallToolRequest, in DeletedWorkItemInput) (*mcp.CallToolResult, *DeletedWorkItem, error) {
+	out, err := s.RestoreWorkItem(ctx, in.Project, in.ID)
+	return nil, out, err
+}
+
+func (s *service) batchUpdate(ctx context.Context, _ *mcp.CallToolRequest, in BatchUpdateInput) (*mcp.CallToolResult, server.ListResult[map[string]any], error) {
+	items := make([]BatchUpdateItem, len(in.Items))
+	for i, item := range in.Items {
+		items[i] = BatchUpdateItem{ID: item.ID, Fields: item.Fields}
+	}
+	out, err := s.BatchUpdate(ctx, items)
 	return nil, server.List(out), err
 }
 

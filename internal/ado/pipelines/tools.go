@@ -31,8 +31,12 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Get the text of a specific build log."}, svc.getBuildLog)
 	server.Register(s, server.ToolDef{Name: "pipelines_list_definitions", Title: "List build definitions",
 		Description: "List the build definitions in a project, optionally filtered by name (supports wildcards) or folder path."}, svc.listDefinitions)
+	server.Register(s, server.ToolDef{Name: "pipelines_get_definition", Title: "Get build definition",
+		Description: "Get a single build definition by ID, as a raw object (definitions have a large, variable schema)."}, svc.getDefinition)
 	server.Register(s, server.ToolDef{Name: "pipelines_list_artifacts", Title: "List build artifacts",
 		Description: "List the artifacts produced by a build."}, svc.listArtifacts)
+	server.Register(s, server.ToolDef{Name: "pipelines_list_build_tags", Title: "List build tags",
+		Description: "List the tags on a build."}, svc.listBuildTags)
 	server.Register(s, server.ToolDef{Name: "pipelines_list_build_logs", Title: "List build logs",
 		Description: "List the logs produced by a build."}, svc.listBuildLogs)
 	server.Register(s, server.ToolDef{Name: "pipelines_get_build_timeline", Title: "Get build timeline",
@@ -45,6 +49,16 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Queue a new run of a pipeline, optionally on a specific branch.", Write: true}, svc.runPipeline)
 	server.Register(s, server.ToolDef{Name: "pipelines_cancel_build", Title: "Cancel build",
 		Description: "Request cancellation of an in-progress build.", Write: true, Idempotent: true}, svc.cancelBuild)
+	server.Register(s, server.ToolDef{Name: "pipelines_create_definition", Title: "Create build definition",
+		Description: "Create a build definition within a project from a raw definition body.", Write: true}, svc.createDefinition)
+	server.Register(s, server.ToolDef{Name: "pipelines_update_definition", Title: "Update build definition",
+		Description: "Update an existing build definition from a raw definition body.", Write: true, Idempotent: true}, svc.updateDefinition)
+	server.Register(s, server.ToolDef{Name: "pipelines_delete_definition", Title: "Delete build definition",
+		Description: "Delete a build definition by ID.", Write: true, Destructive: true, Idempotent: true}, svc.deleteDefinition)
+	server.Register(s, server.ToolDef{Name: "pipelines_add_build_tag", Title: "Add build tag",
+		Description: "Add a tag to a build.", Write: true, Idempotent: true}, svc.addBuildTag)
+	server.Register(s, server.ToolDef{Name: "pipelines_remove_build_tag", Title: "Remove build tag",
+		Description: "Remove a tag from a build.", Write: true, Destructive: true, Idempotent: true}, svc.removeBuildTag)
 }
 
 // --- Tool input types ---
@@ -120,6 +134,32 @@ type ListDefinitionsInput struct {
 	Path    string `json:"path,omitempty" jsonschema:"filter by definition folder path, e.g. \\MyFolder (optional)"`
 }
 
+// DefinitionInput identifies a build definition.
+type DefinitionInput struct {
+	Project      string `json:"project" jsonschema:"project name or ID"`
+	DefinitionID int    `json:"definitionId" jsonschema:"build definition ID"`
+}
+
+// CreateDefinitionInput carries the project and raw build definition body to create.
+type CreateDefinitionInput struct {
+	Project string         `json:"project" jsonschema:"project name or ID"`
+	Body    map[string]any `json:"body" jsonschema:"the full build definition JSON to create"`
+}
+
+// UpdateDefinitionInput carries the project, definition ID, and raw body to update a build definition.
+type UpdateDefinitionInput struct {
+	Project      string         `json:"project" jsonschema:"project name or ID"`
+	DefinitionID int            `json:"definitionId" jsonschema:"build definition ID"`
+	Body         map[string]any `json:"body" jsonschema:"the full, updated build definition JSON; Azure DevOps requires this to include the definition's current id and revision, so GET the definition first, leave its revision as returned, and pass the whole object back with your changes applied"`
+}
+
+// BuildTagInput identifies a tag on a build.
+type BuildTagInput struct {
+	Project string `json:"project" jsonschema:"project name or ID"`
+	BuildID int    `json:"buildId" jsonschema:"build ID"`
+	Tag     string `json:"tag" jsonschema:"the tag"`
+}
+
 // --- Tool handlers ---
 
 func (s *service) listPipelines(ctx context.Context, _ *mcp.CallToolRequest, in ListPipelinesInput) (*mcp.CallToolResult, server.ListResult[Pipeline], error) {
@@ -165,8 +205,18 @@ func (s *service) listDefinitions(ctx context.Context, _ *mcp.CallToolRequest, i
 	return nil, server.List(out), err
 }
 
+func (s *service) getDefinition(ctx context.Context, _ *mcp.CallToolRequest, in DefinitionInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.GetDefinition(ctx, in.Project, in.DefinitionID)
+	return nil, out, err
+}
+
 func (s *service) listArtifacts(ctx context.Context, _ *mcp.CallToolRequest, in BuildInput) (*mcp.CallToolResult, server.ListResult[Artifact], error) {
 	out, err := s.ListArtifacts(ctx, in.Project, in.BuildID)
+	return nil, server.List(out), err
+}
+
+func (s *service) listBuildTags(ctx context.Context, _ *mcp.CallToolRequest, in BuildInput) (*mcp.CallToolResult, server.ListResult[string], error) {
+	out, err := s.ListBuildTags(ctx, in.Project, in.BuildID)
 	return nil, server.List(out), err
 }
 
@@ -193,4 +243,29 @@ func (s *service) getBuildChanges(ctx context.Context, _ *mcp.CallToolRequest, i
 func (s *service) cancelBuild(ctx context.Context, _ *mcp.CallToolRequest, in BuildInput) (*mcp.CallToolResult, *Build, error) {
 	out, err := s.CancelBuild(ctx, in.Project, in.BuildID)
 	return nil, out, err
+}
+
+func (s *service) createDefinition(ctx context.Context, _ *mcp.CallToolRequest, in CreateDefinitionInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.CreateDefinition(ctx, in.Project, in.Body)
+	return nil, out, err
+}
+
+func (s *service) updateDefinition(ctx context.Context, _ *mcp.CallToolRequest, in UpdateDefinitionInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.UpdateDefinition(ctx, in.Project, in.DefinitionID, in.Body)
+	return nil, out, err
+}
+
+func (s *service) deleteDefinition(ctx context.Context, _ *mcp.CallToolRequest, in DefinitionInput) (*mcp.CallToolResult, *struct{}, error) {
+	err := s.DeleteDefinition(ctx, in.Project, in.DefinitionID)
+	return nil, &struct{}{}, err
+}
+
+func (s *service) addBuildTag(ctx context.Context, _ *mcp.CallToolRequest, in BuildTagInput) (*mcp.CallToolResult, server.ListResult[string], error) {
+	out, err := s.AddBuildTag(ctx, in.Project, in.BuildID, in.Tag)
+	return nil, server.List(out), err
+}
+
+func (s *service) removeBuildTag(ctx context.Context, _ *mcp.CallToolRequest, in BuildTagInput) (*mcp.CallToolResult, server.ListResult[string], error) {
+	out, err := s.RemoveBuildTag(ctx, in.Project, in.BuildID, in.Tag)
+	return nil, server.List(out), err
 }

@@ -17,8 +17,10 @@ import (
 	"github.com/rangertaha/ado-mcp/internal/ado/boards"
 	"github.com/rangertaha/ado-mcp/internal/ado/core"
 	"github.com/rangertaha/ado-mcp/internal/ado/dashboards"
+	"github.com/rangertaha/ado-mcp/internal/ado/deliveryplans"
 	"github.com/rangertaha/ado-mcp/internal/ado/distributedtask"
 	"github.com/rangertaha/ado-mcp/internal/ado/extension"
+	"github.com/rangertaha/ado-mcp/internal/ado/favorites"
 	"github.com/rangertaha/ado-mcp/internal/ado/git"
 	"github.com/rangertaha/ado-mcp/internal/ado/graph"
 	"github.com/rangertaha/ado-mcp/internal/ado/identities"
@@ -140,5 +142,7 @@ func toolsets() []server.Toolset {
 		{Name: profile.Name, Register: profile.Register},
 		{Name: macros.Name, Register: macros.Register},
 		{Name: repostats.Name, Register: repostats.Register},
+		{Name: favorites.Name, Register: favorites.Register},
+		{Name: deliveryplans.Name, Register: deliveryplans.Register},
 	}
 }

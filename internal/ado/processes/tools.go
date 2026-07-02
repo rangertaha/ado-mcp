@@ -50,6 +50,52 @@ func Register(s *server.Server, c *ado.Clients) {
 		Title:       "List behaviors",
 		Description: "List the behaviors defined within a process.",
 	}, svc.listBehaviors)
+
+	server.Register(s, server.ToolDef{
+		Name:        "processes_create",
+		Title:       "Create process",
+		Description: "Create a new inherited process from a parent process (e.g. Agile, Scrum, CMMI, Basic).",
+		Write:       true,
+	}, svc.create)
+
+	server.Register(s, server.ToolDef{
+		Name:        "processes_delete",
+		Title:       "Delete process",
+		Description: "Delete a process by its process type ID.",
+		Write:       true,
+		Destructive: true,
+		Idempotent:  true,
+	}, svc.delete)
+
+	server.Register(s, server.ToolDef{
+		Name:        "processes_add_field",
+		Title:       "Add field",
+		Description: "Add a field to a work item type within a process.",
+		Write:       true,
+	}, svc.addField)
+
+	server.Register(s, server.ToolDef{
+		Name:        "processes_add_work_item_type",
+		Title:       "Add work item type",
+		Description: "Add a new work item type to a process.",
+		Write:       true,
+	}, svc.addWorkItemType)
+
+	server.Register(s, server.ToolDef{
+		Name:        "processes_create_behavior",
+		Title:       "Create behavior",
+		Description: "Add a behavior to a process.",
+		Write:       true,
+	}, svc.createBehavior)
+
+	server.Register(s, server.ToolDef{
+		Name:        "processes_delete_behavior",
+		Title:       "Delete behavior",
+		Description: "Remove a behavior from a process.",
+		Write:       true,
+		Destructive: true,
+		Idempotent:  true,
+	}, svc.deleteBehavior)
 }
 
 // ListInput takes no arguments.
@@ -111,4 +157,86 @@ type ListBehaviorsInput struct {
 func (s *service) listBehaviors(ctx context.Context, _ *mcp.CallToolRequest, in ListBehaviorsInput) (*mcp.CallToolResult, server.ListResult[Behavior], error) {
 	out, err := s.ListBehaviors(ctx, in.ProcessTypeID)
 	return nil, server.List(out), err
+}
+
+// CreateInput describes a new inherited process.
+type CreateInput struct {
+	Name                string         `json:"name" jsonschema:"the process name"`
+	Description         string         `json:"description,omitempty" jsonschema:"the process description (optional)"`
+	ParentProcessTypeID string         `json:"parentProcessTypeId" jsonschema:"the process type ID to inherit from (e.g. Agile, Scrum, CMMI, or Basic's ID; see processes_list)"`
+	Extra               map[string]any `json:"extra,omitempty" jsonschema:"additional fields to merge into the request body (optional)"`
+}
+
+func (s *service) create(ctx context.Context, _ *mcp.CallToolRequest, in CreateInput) (*mcp.CallToolResult, *Process, error) {
+	out, err := s.Create(ctx, in.Name, in.Description, in.ParentProcessTypeID, in.Extra)
+	return nil, out, err
+}
+
+// DeleteInput identifies the process to delete.
+type DeleteInput struct {
+	ProcessTypeID string `json:"processTypeId" jsonschema:"the process type ID"`
+}
+
+func (s *service) delete(ctx context.Context, _ *mcp.CallToolRequest, in DeleteInput) (*mcp.CallToolResult, *struct{}, error) {
+	if err := s.Delete(ctx, in.ProcessTypeID); err != nil {
+		return nil, nil, err
+	}
+	return nil, &struct{}{}, nil
+}
+
+// AddFieldInput identifies the field to add to a work item type within a process.
+type AddFieldInput struct {
+	ProcessID    string         `json:"processId" jsonschema:"the process ID"`
+	WitRefName   string         `json:"witRefName" jsonschema:"the work item type reference name"`
+	FieldRefName string         `json:"fieldRefName" jsonschema:"the field reference name"`
+	Required     bool           `json:"required,omitempty" jsonschema:"whether the field is required (optional, default false)"`
+	Extra        map[string]any `json:"extra,omitempty" jsonschema:"additional fields to merge into the request body (optional)"`
+}
+
+func (s *service) addField(ctx context.Context, _ *mcp.CallToolRequest, in AddFieldInput) (*mcp.CallToolResult, *ProcessField, error) {
+	out, err := s.AddField(ctx, in.ProcessID, in.WitRefName, in.FieldRefName, in.Required, in.Extra)
+	return nil, out, err
+}
+
+// AddWorkItemTypeInput describes a new work item type to add to a process.
+type AddWorkItemTypeInput struct {
+	ProcessID    string         `json:"processId" jsonschema:"the process ID"`
+	Name         string         `json:"name" jsonschema:"the work item type name"`
+	Description  string         `json:"description,omitempty" jsonschema:"the work item type description (optional)"`
+	Color        string         `json:"color,omitempty" jsonschema:"the work item type color, as a hex string without the leading '#' (optional)"`
+	Icon         string         `json:"icon,omitempty" jsonschema:"the work item type icon identifier (optional)"`
+	InheritsFrom string         `json:"inheritsFrom,omitempty" jsonschema:"the reference name of the work item type this one inherits from (optional)"`
+	Extra        map[string]any `json:"extra,omitempty" jsonschema:"additional fields to merge into the request body (optional)"`
+}
+
+func (s *service) addWorkItemType(ctx context.Context, _ *mcp.CallToolRequest, in AddWorkItemTypeInput) (*mcp.CallToolResult, *ProcessWorkItemType, error) {
+	out, err := s.AddWorkItemType(ctx, in.ProcessID, in.Name, in.Description, in.Color, in.Icon, in.InheritsFrom, in.Extra)
+	return nil, out, err
+}
+
+// CreateBehaviorInput describes a new behavior to add to a process.
+type CreateBehaviorInput struct {
+	ProcessID    string         `json:"processId" jsonschema:"the process ID"`
+	Name         string         `json:"name" jsonschema:"the behavior name"`
+	Color        string         `json:"color,omitempty" jsonschema:"the behavior color, as a hex string without the leading '#' (optional)"`
+	InheritsFrom string         `json:"inheritsFrom,omitempty" jsonschema:"the reference name of the behavior this one inherits from (optional)"`
+	Extra        map[string]any `json:"extra,omitempty" jsonschema:"additional fields to merge into the request body (optional)"`
+}
+
+func (s *service) createBehavior(ctx context.Context, _ *mcp.CallToolRequest, in CreateBehaviorInput) (*mcp.CallToolResult, *Behavior, error) {
+	out, err := s.CreateBehavior(ctx, in.ProcessID, in.Name, in.Color, in.InheritsFrom, in.Extra)
+	return nil, out, err
+}
+
+// DeleteBehaviorInput identifies the behavior to remove from a process.
+type DeleteBehaviorInput struct {
+	ProcessID       string `json:"processId" jsonschema:"the process ID"`
+	BehaviorRefName string `json:"behaviorRefName" jsonschema:"the behavior reference name"`
+}
+
+func (s *service) deleteBehavior(ctx context.Context, _ *mcp.CallToolRequest, in DeleteBehaviorInput) (*mcp.CallToolResult, *struct{}, error) {
+	if err := s.DeleteBehavior(ctx, in.ProcessID, in.BehaviorRefName); err != nil {
+		return nil, nil, err
+	}
+	return nil, &struct{}{}, nil
 }

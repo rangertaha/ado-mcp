@@ -6,6 +6,7 @@ package extension
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
@@ -69,6 +70,66 @@ func (s *service) Get(ctx context.Context, publisherID, extensionID string) (*In
 		url.PathEscape(publisherID) + "/" + url.PathEscape(extensionID)
 	var out InstalledExtension
 	if err := s.c.ExtMgmt.GetJSONVersion(ctx, path, nil, &out, apiVersion); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Install installs an extension for the organization.
+func (s *service) Install(ctx context.Context, publisherName, extensionName string) (*InstalledExtension, error) {
+	path := "/_apis/extensionmanagement/installedextensionsbyname/" +
+		url.PathEscape(publisherName) + "/" + url.PathEscape(extensionName)
+	var out InstalledExtension
+	if _, err := s.c.ExtMgmt.Do(ctx, client.Request{
+		Method:     http.MethodPost,
+		Path:       path,
+		APIVersion: apiVersion,
+		Out:        &out,
+	}); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Uninstall removes an installed extension from the organization.
+func (s *service) Uninstall(ctx context.Context, publisherName, extensionName string) error {
+	path := "/_apis/extensionmanagement/installedextensionsbyname/" +
+		url.PathEscape(publisherName) + "/" + url.PathEscape(extensionName)
+	_, err := s.c.ExtMgmt.Do(ctx, client.Request{
+		Method:     http.MethodDelete,
+		Path:       path,
+		APIVersion: apiVersion,
+	})
+	return err
+}
+
+// installStateUpdate is the request body for changing an installed
+// extension's enabled/disabled state.
+type installStateUpdate struct {
+	InstallState struct {
+		Flags string `json:"flags"`
+	} `json:"installState"`
+}
+
+// SetState enables or disables an installed extension. enabled=true maps to
+// the "none" flag (enabled); enabled=false maps to "disabled".
+func (s *service) SetState(ctx context.Context, publisherName, extensionName string, enabled bool) (*InstalledExtension, error) {
+	path := "/_apis/extensionmanagement/installedextensionsbyname/" +
+		url.PathEscape(publisherName) + "/" + url.PathEscape(extensionName)
+	flags := "disabled"
+	if enabled {
+		flags = "none"
+	}
+	var body installStateUpdate
+	body.InstallState.Flags = flags
+	var out InstalledExtension
+	if _, err := s.c.ExtMgmt.Do(ctx, client.Request{
+		Method:     http.MethodPatch,
+		Path:       path,
+		Body:       body,
+		APIVersion: apiVersion,
+		Out:        &out,
+	}); err != nil {
 		return nil, err
 	}
 	return &out, nil

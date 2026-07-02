@@ -241,6 +241,78 @@ func (s *service) ListDefinitions(ctx context.Context, project, name, path strin
 	return out.Value, nil
 }
 
+// GetDefinition returns a single build definition by ID as a raw object.
+// Build definitions have a large, variable schema (process, repository,
+// triggers, variables, etc.) that isn't worth hardcoding into a Go type.
+func (s *service) GetDefinition(ctx context.Context, project string, definitionID int) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/build/definitions/%d", url.PathEscape(project), definitionID)
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CreateDefinition creates a build definition within a project from a raw
+// body and returns the created definition.
+func (s *service) CreateDefinition(ctx context.Context, project string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/build/definitions", url.PathEscape(project))
+	if err := s.c.Org.PostJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateDefinition updates an existing build definition from a raw body and
+// returns the updated definition. Azure DevOps requires the body to include
+// the definition's current id and revision.
+func (s *service) UpdateDefinition(ctx context.Context, project string, definitionID int, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/build/definitions/%d", url.PathEscape(project), definitionID)
+	if err := s.c.Org.PutJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeleteDefinition deletes a build definition by ID.
+func (s *service) DeleteDefinition(ctx context.Context, project string, definitionID int) error {
+	path := fmt.Sprintf("/%s/_apis/build/definitions/%d", url.PathEscape(project), definitionID)
+	return s.c.Org.Delete(ctx, path, nil, nil)
+}
+
+// ListBuildTags returns the tags on a build.
+func (s *service) ListBuildTags(ctx context.Context, project string, buildID int) ([]string, error) {
+	var out []string
+	path := fmt.Sprintf("/%s/_apis/build/builds/%d/tags", url.PathEscape(project), buildID)
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AddBuildTag adds a tag to a build and returns the build's updated tag list.
+func (s *service) AddBuildTag(ctx context.Context, project string, buildID int, tag string) ([]string, error) {
+	var out []string
+	path := fmt.Sprintf("/%s/_apis/build/builds/%d/tags/%s", url.PathEscape(project), buildID, url.PathEscape(tag))
+	if err := s.c.Org.PutJSON(ctx, path, nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RemoveBuildTag removes a tag from a build and returns the build's updated
+// tag list.
+func (s *service) RemoveBuildTag(ctx context.Context, project string, buildID int, tag string) ([]string, error) {
+	var out []string
+	path := fmt.Sprintf("/%s/_apis/build/builds/%d/tags/%s", url.PathEscape(project), buildID, url.PathEscape(tag))
+	if err := s.c.Org.Delete(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ListArtifacts returns the artifacts produced by a build.
 func (s *service) ListArtifacts(ctx context.Context, project string, buildID int) ([]Artifact, error) {
 	var out client.List[Artifact]

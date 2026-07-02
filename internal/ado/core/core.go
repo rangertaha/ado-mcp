@@ -156,3 +156,117 @@ func (s *service) ListProcesses(ctx context.Context) ([]Process, error) {
 	}
 	return out.Value, nil
 }
+
+// GetTeamSettings returns a team's settings (backlog visibilities, bugs
+// behavior, working days, default iteration, etc.). The result has a large,
+// variable schema, so it is returned as a raw map.
+func (s *service) GetTeamSettings(ctx context.Context, project, team string) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings", url.PathEscape(project), url.PathEscape(team))
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateTeamSettings updates a team's settings from a raw body.
+func (s *service) UpdateTeamSettings(ctx context.Context, project, team string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings", url.PathEscape(project), url.PathEscape(team))
+	if err := s.c.Org.PatchJSON(ctx, path, nil, body, &out, ""); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// GetTeamFieldValues returns a team's area-path field values (default area
+// path and included sub-paths). The result has a variable schema, so it is
+// returned as a raw map.
+func (s *service) GetTeamFieldValues(ctx context.Context, project, team string) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings/teamfieldvalues", url.PathEscape(project), url.PathEscape(team))
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateTeamFieldValues updates a team's area-path field values from a raw
+// body, e.g. {"defaultValue": "...", "values": [{"value": "...",
+// "includeChildren": true}]}.
+func (s *service) UpdateTeamFieldValues(ctx context.Context, project, team string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings/teamfieldvalues", url.PathEscape(project), url.PathEscape(team))
+	if err := s.c.Org.PatchJSON(ctx, path, nil, body, &out, ""); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AddTeamIteration assigns an existing classification node (iteration),
+// identified by its GUID, to a team.
+func (s *service) AddTeamIteration(ctx context.Context, project, team, iterationID string) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings/iterations", url.PathEscape(project), url.PathEscape(team))
+	body := map[string]any{"id": iterationID}
+	if err := s.c.Org.PostJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RemoveTeamIteration unassigns an iteration from a team.
+func (s *service) RemoveTeamIteration(ctx context.Context, project, team, iterationID string) error {
+	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings/iterations/%s",
+		url.PathEscape(project), url.PathEscape(team), url.PathEscape(iterationID))
+	return s.c.Org.Delete(ctx, path, nil, nil)
+}
+
+// CreateProject creates a new team project. This is a long-running
+// operation: the result is the raw operation reference returned by Azure
+// DevOps, so poll it with the operations_get tool to know when it completes.
+func (s *service) CreateProject(ctx context.Context, name, description, processTemplateID, sourceControlType string) (map[string]any, error) {
+	if sourceControlType == "" {
+		sourceControlType = "Git"
+	}
+	body := map[string]any{
+		"name": name,
+		"capabilities": map[string]any{
+			"versioncontrol":  map[string]any{"sourceControlType": sourceControlType},
+			"processTemplate": map[string]any{"templateTypeId": processTemplateID},
+		},
+	}
+	if description != "" {
+		body["description"] = description
+	}
+	var out map[string]any
+	if err := s.c.Org.PostJSON(ctx, "/_apis/projects", nil, body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateProject updates an existing project (e.g. rename, change description
+// or visibility) from a raw body. This is a long-running operation: the
+// result is the raw operation reference, so poll it with the operations_get
+// tool to know when it completes.
+func (s *service) UpdateProject(ctx context.Context, projectID string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/_apis/projects/%s", url.PathEscape(projectID))
+	if err := s.c.Org.PatchJSON(ctx, path, nil, body, &out, ""); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeleteProject deletes a project by ID. This is a long-running operation:
+// the result is the raw operation reference, so poll it with the
+// operations_get tool to know when it completes.
+func (s *service) DeleteProject(ctx context.Context, projectID string) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/_apis/projects/%s", url.PathEscape(projectID))
+	if err := s.c.Org.Delete(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

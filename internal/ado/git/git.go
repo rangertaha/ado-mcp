@@ -419,6 +419,169 @@ func (s *service) branchHeadObjectID(ctx context.Context, project, repo, branch 
 	return "0000000000000000000000000000000000000000", nil
 }
 
+// PRIteration is a single iteration (update) of a pull request.
+type PRIteration struct {
+	ID              int    `json:"id"`
+	Description     string `json:"description,omitempty"`
+	CreatedDate     string `json:"createdDate,omitempty"`
+	Author          any    `json:"author,omitempty"`
+	SourceRefCommit any    `json:"sourceRefCommit,omitempty"`
+	TargetRefCommit any    `json:"targetRefCommit,omitempty"`
+}
+
+// ListPRIterations returns the iterations of a pull request.
+func (s *service) ListPRIterations(ctx context.Context, project, repo string, pullRequestID int) ([]PRIteration, error) {
+	var out client.List[PRIteration]
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/pullRequests/%d/iterations",
+		url.PathEscape(project), url.PathEscape(repo), pullRequestID)
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
+}
+
+// GetPRIterationChanges returns the file changes for a single pull request
+// iteration, optionally paged with top/skip. The exact response shape
+// (changeCounts, changeEntries) is left loosely typed.
+func (s *service) GetPRIterationChanges(ctx context.Context, project, repo string, pullRequestID, iterationID, top, skip int) (map[string]any, error) {
+	q := url.Values{}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
+	}
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/pullRequests/%d/iterations/%d/changes",
+		url.PathEscape(project), url.PathEscape(repo), pullRequestID, iterationID)
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// GetCommitDiffs compares two versions (branches, tags, or commits) in a
+// repository and returns the file-level diff. baseVersionType and
+// targetVersionType are each one of "branch", "tag", or "commit" and default
+// to "branch" when empty. The exact response shape is left loosely typed.
+func (s *service) GetCommitDiffs(ctx context.Context, project, repo, base, target, baseVersionType, targetVersionType string) (map[string]any, error) {
+	if baseVersionType == "" {
+		baseVersionType = "branch"
+	}
+	if targetVersionType == "" {
+		targetVersionType = "branch"
+	}
+	q := url.Values{}
+	q.Set("baseVersion", base)
+	q.Set("targetVersion", target)
+	q.Set("baseVersionType", baseVersionType)
+	q.Set("targetVersionType", targetVersionType)
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/diffs/commits", url.PathEscape(project), url.PathEscape(repo))
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AnnotatedTag is a Git annotated tag object.
+type AnnotatedTag struct {
+	ObjectID     string `json:"objectId,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Message      string `json:"message,omitempty"`
+	TaggedBy     any    `json:"taggedBy,omitempty"`
+	TaggedObject any    `json:"taggedObject,omitempty"`
+	URL          string `json:"url,omitempty"`
+}
+
+// GetAnnotatedTag returns an annotated tag object by its object ID.
+func (s *service) GetAnnotatedTag(ctx context.Context, project, repo, objectID string) (*AnnotatedTag, error) {
+	var t AnnotatedTag
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/annotatedtags/%s",
+		url.PathEscape(project), url.PathEscape(repo), url.PathEscape(objectID))
+	if err := s.c.Org.GetJSON(ctx, path, nil, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// CreateAnnotatedTag creates a new annotated tag pointing at a target object
+// (usually a commit SHA).
+func (s *service) CreateAnnotatedTag(ctx context.Context, project, repo, name, targetObjectID, message string) (*AnnotatedTag, error) {
+	body := map[string]any{
+		"name":         name,
+		"taggedObject": map[string]any{"objectId": targetObjectID},
+	}
+	if message != "" {
+		body["message"] = message
+	}
+	var t AnnotatedTag
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/annotatedtags", url.PathEscape(project), url.PathEscape(repo))
+	if err := s.c.Org.PostJSON(ctx, path, nil, body, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// ListPushes returns the push history for a repository, optionally paged with
+// top/skip and filtered to a pusher's identity ID.
+func (s *service) ListPushes(ctx context.Context, project, repo string, top, skip int, pusherID string) ([]Push, error) {
+	q := url.Values{}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
+	}
+	if pusherID != "" {
+		q.Set("searchCriteria.pusherId", pusherID)
+	}
+	var out client.List[Push]
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/pushes", url.PathEscape(project), url.PathEscape(repo))
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
+}
+
+// ImportRequest is the status of a repository import operation.
+type ImportRequest struct {
+	ImportRequestID int    `json:"importRequestId,omitempty"`
+	Status          string `json:"status,omitempty"`
+	URL             string `json:"url,omitempty"`
+	Parameters      any    `json:"parameters,omitempty"`
+}
+
+// ImportRepository starts an import of an external Git repository into an
+// existing (typically empty) ADO repository. serviceEndpointId, when set,
+// references stored credentials for a private source instead of an anonymous
+// clone.
+func (s *service) ImportRepository(ctx context.Context, project, repo, sourceURL, serviceEndpointID string) (*ImportRequest, error) {
+	gitSource := map[string]any{"url": sourceURL}
+	parameters := map[string]any{"gitSource": gitSource}
+	if serviceEndpointID != "" {
+		parameters["serviceEndpointId"] = serviceEndpointID
+	}
+	body := map[string]any{"parameters": parameters}
+	var out ImportRequest
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/importRequests", url.PathEscape(project), url.PathEscape(repo))
+	if err := s.c.Org.PostJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetImportRequest returns the status of a repository import request.
+func (s *service) GetImportRequest(ctx context.Context, project, repo string, importRequestID int) (*ImportRequest, error) {
+	var out ImportRequest
+	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/importRequests/%d",
+		url.PathEscape(project), url.PathEscape(repo), importRequestID)
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PushFile commits a single file change (add, edit, or delete) to a branch in
 // one push. It resolves the branch tip automatically for the required
 // oldObjectId. changeType must be "add", "edit", or "delete".

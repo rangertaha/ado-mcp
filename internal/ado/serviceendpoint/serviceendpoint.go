@@ -74,6 +74,37 @@ func (s *service) GetEndpoint(ctx context.Context, project, endpointID string) (
 	return &out, nil
 }
 
+// CreateEndpoint creates a service endpoint within a project from a raw body.
+// The body must include serviceEndpointProjectReferences for the target
+// project, per Azure DevOps' documented schema.
+func (s *service) CreateEndpoint(ctx context.Context, project string, body map[string]any) (*ServiceEndpoint, error) {
+	var out ServiceEndpoint
+	path := fmt.Sprintf("/%s/_apis/serviceendpoint/endpoints", url.PathEscape(project))
+	if err := s.c.Org.PostJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateEndpoint updates an existing service endpoint within a project from a raw body.
+func (s *service) UpdateEndpoint(ctx context.Context, project, endpointID string, body map[string]any) (*ServiceEndpoint, error) {
+	var out ServiceEndpoint
+	path := fmt.Sprintf("/%s/_apis/serviceendpoint/endpoints/%s", url.PathEscape(project), url.PathEscape(endpointID))
+	if err := s.c.Org.PutJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteEndpoint deletes a service endpoint, removing it from the projects
+// identified by the given comma-separated project IDs.
+func (s *service) DeleteEndpoint(ctx context.Context, endpointID, projectIDs string) error {
+	q := url.Values{}
+	q.Set("projectIds", projectIDs)
+	path := fmt.Sprintf("/_apis/serviceendpoint/endpoints/%s", url.PathEscape(endpointID))
+	return s.c.Org.Delete(ctx, path, q, nil)
+}
+
 // ListTypes returns the available service endpoint types.
 func (s *service) ListTypes(ctx context.Context) ([]ServiceEndpointType, error) {
 	var out client.List[ServiceEndpointType]

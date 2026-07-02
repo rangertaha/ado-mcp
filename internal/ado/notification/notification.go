@@ -77,6 +77,31 @@ func (s *service) GetSubscription(ctx context.Context, subscriptionID string) (*
 	return &out, nil
 }
 
+// CreateSubscription creates a notification subscription from a raw body.
+func (s *service) CreateSubscription(ctx context.Context, body map[string]any) (*NotificationSubscription, error) {
+	var out NotificationSubscription
+	if err := s.c.Org.PostJSON(ctx, "/_apis/notification/subscriptions", nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateSubscription updates an existing notification subscription from a raw body.
+func (s *service) UpdateSubscription(ctx context.Context, subscriptionID string, body map[string]any) (*NotificationSubscription, error) {
+	var out NotificationSubscription
+	path := fmt.Sprintf("/_apis/notification/subscriptions/%s", url.PathEscape(subscriptionID))
+	if err := s.c.Org.PatchJSON(ctx, path, nil, body, &out, ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteSubscription deletes a notification subscription by its ID.
+func (s *service) DeleteSubscription(ctx context.Context, subscriptionID string) error {
+	path := fmt.Sprintf("/_apis/notification/subscriptions/%s", url.PathEscape(subscriptionID))
+	return s.c.Org.Delete(ctx, path, nil, nil)
+}
+
 // ListEventTypes returns the available notification event types.
 func (s *service) ListEventTypes(ctx context.Context) ([]EventType, error) {
 	var out client.List[EventType]

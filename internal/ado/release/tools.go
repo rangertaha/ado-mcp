@@ -37,6 +37,14 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Approve or reject a manual intervention in a release.", Write: true, Idempotent: true}, svc.updateManualIntervention)
 	server.Register(s, server.ToolDef{Name: "release_deploy_environment", Title: "Deploy environment",
 		Description: "Start a deployment of a release to an environment.", Write: true}, svc.deployEnvironment)
+	server.Register(s, server.ToolDef{Name: "release_get_definition", Title: "Get release definition",
+		Description: "Get a single release definition by ID."}, svc.getDefinition)
+	server.Register(s, server.ToolDef{Name: "release_create_definition", Title: "Create release definition",
+		Description: "Create a release definition in a project from a raw body.", Write: true}, svc.createDefinition)
+	server.Register(s, server.ToolDef{Name: "release_update_definition", Title: "Update release definition",
+		Description: "Update an existing release definition. Azure DevOps updates release definitions via PUT to the definitions collection, not a per-ID route: the body must be the full definition object, including its current id and revision. GET the definition first (release_get_definition), modify the returned object, and pass it back whole.", Write: true, Idempotent: true}, svc.updateDefinition)
+	server.Register(s, server.ToolDef{Name: "release_delete_definition", Title: "Delete release definition",
+		Description: "Delete a release definition by ID.", Write: true, Destructive: true, Idempotent: true}, svc.deleteDefinition)
 }
 
 // --- Tool input types ---
@@ -125,6 +133,24 @@ type DeployEnvironmentInput struct {
 	EnvironmentID int    `json:"environmentId" jsonschema:"release environment ID"`
 }
 
+// DefinitionInput identifies a release definition.
+type DefinitionInput struct {
+	Project      string `json:"project" jsonschema:"project name or ID"`
+	DefinitionID int    `json:"definitionId" jsonschema:"release definition ID"`
+}
+
+// CreateDefinitionInput creates a release definition from a raw body.
+type CreateDefinitionInput struct {
+	Project string         `json:"project" jsonschema:"project name or ID"`
+	Body    map[string]any `json:"body" jsonschema:"the release definition body"`
+}
+
+// UpdateDefinitionInput updates a release definition from a raw body.
+type UpdateDefinitionInput struct {
+	Project string         `json:"project" jsonschema:"project name or ID"`
+	Body    map[string]any `json:"body" jsonschema:"the full release definition object, including its current id and revision; GET the definition first (release_get_definition) and pass the whole object back"`
+}
+
 // --- Tool handlers ---
 
 func (s *service) listDefinitions(ctx context.Context, _ *mcp.CallToolRequest, in ProjectInput) (*mcp.CallToolResult, server.ListResult[ReleaseDefinition], error) {
@@ -175,4 +201,27 @@ func (s *service) updateManualIntervention(ctx context.Context, _ *mcp.CallToolR
 func (s *service) deployEnvironment(ctx context.Context, _ *mcp.CallToolRequest, in DeployEnvironmentInput) (*mcp.CallToolResult, *ReleaseEnvironment, error) {
 	out, err := s.DeployEnvironment(ctx, in.Project, in.ReleaseID, in.EnvironmentID)
 	return nil, out, err
+}
+
+func (s *service) getDefinition(ctx context.Context, _ *mcp.CallToolRequest, in DefinitionInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.GetDefinition(ctx, in.Project, in.DefinitionID)
+	return nil, out, err
+}
+
+func (s *service) createDefinition(ctx context.Context, _ *mcp.CallToolRequest, in CreateDefinitionInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.CreateDefinition(ctx, in.Project, in.Body)
+	return nil, out, err
+}
+
+func (s *service) updateDefinition(ctx context.Context, _ *mcp.CallToolRequest, in UpdateDefinitionInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.UpdateDefinition(ctx, in.Project, in.Body)
+	return nil, out, err
+}
+
+func (s *service) deleteDefinition(ctx context.Context, _ *mcp.CallToolRequest, in DefinitionInput) (*mcp.CallToolResult, *struct{}, error) {
+	err := s.DeleteDefinition(ctx, in.Project, in.DefinitionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, &struct{}{}, nil
 }

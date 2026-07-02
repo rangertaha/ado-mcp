@@ -71,7 +71,7 @@ make build        # produces ./bin/ado
 
 </details>
 
-Broad coverage of Azure DevOps: **192 tools across 32 toolsets** plus **7 workflow prompts** (surfaced as slash commands by MCP clients), spanning projects, work items, Git/pull requests, pipelines, releases, test plans, boards, artifacts, wiki, graph/identity, security, service hooks, dashboards, audit, distributed task (variable groups/environments/agent pools), service connections, branch policies, code/work-item/wiki search, process customization, member entitlement, notifications, extensions, TFVC, advanced security alerts, approvals & checks, identities, operations, profile, composite macros, statistics/surveys, a local **work-log journal**, and 7pace time tracking.
+Broad coverage of Azure DevOps: **267 tools across 34 toolsets** plus **7 workflow prompts** (surfaced as slash commands by MCP clients), spanning projects, work items, Git/pull requests, pipelines, releases, test plans, boards, artifacts, wiki, graph/identity, security, service hooks, dashboards, audit, distributed task (variable groups/environments/agent pools/deployment groups), service connections, branch policies, code/work-item/wiki search, process customization, member entitlement, notifications, extensions, TFVC, advanced security alerts, approvals & checks, identities, operations, profile, composite macros, statistics/surveys, favorites, delivery plans, a local **work-log journal**, and 7pace time tracking.
 
 A built-in workflow: keep a daily **work-log journal** (stored locally in SQLite under your config directory) and have Claude turn entries into Azure DevOps tickets and 7pace time entries. See the `logs` toolset and the `process_work_log` prompt.
 
@@ -150,18 +150,18 @@ The repo ships a committed [`.mcp.json`](.mcp.json) that runs the server straigh
 ## Toolsets
 
 <details>
-<summary>All 32 toolsets</summary>
+<summary>All 34 toolsets</summary>
 
 Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses the toolset name `sevenpace`.
 
 | Toolset        | Host           | Covers                                                            |
 | -------------- | -------------- | ---------------------------------------------------------------- |
-| `core`         | dev.azure.com  | projects, teams, team members, processes                         |
-| `wit`          | dev.azure.com  | work items (CRUD), WIQL, comments, types, fields, tags, attachments |
-| `git`          | dev.azure.com  | repos, branches, commits, file commits, PRs, threads, reviewers, votes, statuses |
-| `pipelines`    | dev.azure.com  | pipelines, runs, builds, logs, definitions, artifacts            |
-| `release`      | vsrm           | release definitions, releases, deployments, approvals            |
-| `test`         | dev.azure.com  | test plans, suites, cases, runs, results                         |
+| `core`         | dev.azure.com  | projects (CRUD), teams, team members, team settings/field values/iterations, processes |
+| `wit`          | dev.azure.com  | work items (CRUD, batch update), WIQL, comments, types, fields, tags, attachments, revisions, recycle bin |
+| `git`          | dev.azure.com  | repos (create/delete/import), branches, commits, file commits, PRs (+ iterations/diffs), threads, reviewers, votes, statuses, annotated tags, pushes |
+| `pipelines`    | dev.azure.com  | pipelines, runs, builds, logs, definitions (CRUD), tags, artifacts |
+| `release`      | vsrm           | release definitions (CRUD), releases, deployments, approvals     |
+| `test`         | dev.azure.com  | test plans, suites, cases, runs, results, points, configurations |
 | `boards`       | dev.azure.com  | backlogs, iterations, capacity, boards, columns                  |
 | `artifacts`    | feeds          | feeds, packages, package versions                                |
 | `wiki`         | dev.azure.com  | wikis (CRUD/rename), pages (CRUD, append, list-tree, by-id, stats), attachments, moves |
@@ -170,22 +170,24 @@ Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses
 | `servicehooks` | dev.azure.com  | subscriptions (CRUD)                                             |
 | `dashboards`   | dev.azure.com  | dashboards, widgets                                              |
 | `audit`        | auditservice   | audit log query                                                  |
-| `distributedtask` | dev.azure.com | variable groups, environments, agent pools, secure files     |
-| `serviceendpoint` | dev.azure.com | service connections (endpoints) and types                    |
-| `policy`       | dev.azure.com  | branch/repo policy configurations and types                     |
-| `search`       | almsearch      | code, work item, and wiki full-text search                      |
-| `processes`    | dev.azure.com  | process customization: work item types, fields, states, behaviors |
+| `distributedtask` | dev.azure.com | variable groups, environments, agent pools, secure files, deployment groups |
+| `serviceendpoint` | dev.azure.com | service connections (endpoints, CRUD) and types               |
+| `policy`       | dev.azure.com  | branch/repo policy configurations (CRUD), types, PR evaluations  |
+| `search`       | almsearch      | code, work item, and wiki full-text search (multi-value scoping, sort, facets) |
+| `processes`    | dev.azure.com  | process customization (CRUD): work item types, fields, states, behaviors |
 | `memberentitlement` | vsaex     | user/group entitlements (licensing)                             |
-| `notification` | dev.azure.com  | notification subscriptions and event types                      |
-| `extension`    | extmgmt        | installed extensions                                             |
+| `notification` | dev.azure.com  | notification subscriptions (CRUD) and event types                |
+| `extension`    | extmgmt        | installed extensions (list, install/uninstall/enable/disable)    |
 | `tfvc`         | dev.azure.com  | TFVC changesets, branches, items                                |
 | `advsec`       | advsec         | Advanced Security code-scanning alerts                          |
-| `approvals`    | dev.azure.com  | pipeline run approvals and checks                              |
+| `approvals`    | dev.azure.com  | pipeline run approvals and checks (configurations CRUD)         |
 | `identities`   | vssps          | legacy identity lookup                                          |
 | `operations`   | dev.azure.com  | async operation status                                         |
 | `profile`      | vssps          | the authenticated user's profile                              |
 | `macros`       | dev.azure.com  | composite tools: complete PR, create bug, publish wiki page (+images) |
 | `stats`        | dev.azure.com  | surveys: contributors (repo/project/org), PR/work-item/build stats |
+| `favorites`    | dev.azure.com  | list/create/delete the caller's favorites (queries, dashboards, etc.) |
+| `deliveryplans` | dev.azure.com | list delivery plans and get a plan's metadata                   |
 | `logs`         | local (SQLite) | daily work-log journal: add/list/get/update/delete entries      |
 | `sevenpace`    | timehub.7pace  | worklogs, worklog↔work-item joins, work-item time rollups, budgets, raw OData query (read-only) |
 
@@ -196,50 +198,73 @@ Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses
 Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[write]** mutate data and are hidden when `ADO_READONLY=true`.
 
 <details>
-<summary><strong>All 192 tools</strong></summary>
+<summary><strong>All 267 tools</strong></summary>
 
 ### core
+- `core_add_team_iteration` **[write]**: Assign an existing classification node (iteration) to a team. iterationID is the classification node's GUID, obtainable via wit_list_classification_nodes.
+- `core_create_project` **[write]**: Create a new team project. This is a long-running operation: the response is the raw operation reference; poll it with the operations_get tool to know when the project is ready.
+- `core_delete_project` **[write]**: Delete a project by ID. This is a long-running operation: the response is the raw operation reference; poll it with the operations_get tool to know when the deletion completes.
 - `core_get_project`: Get a single Azure DevOps project by name or ID.
 - `core_get_team`: Get a single team within a project by name or ID.
+- `core_get_team_field_values`: Get a team's area-path field values: the default area path and included sub-paths.
+- `core_get_team_settings`: Get a team's settings: backlog visibilities, bugs behavior, working days, default iteration, etc.
 - `core_list_processes`: List the process templates (e.g. Agile, Scrum, CMMI) available to the organization.
 - `core_list_projects`: List the team projects in the Azure DevOps organization, optionally filtered by state (e.g. wellFormed) and paged with top/skip.
 - `core_list_team_members`: List the members of a team within a project, paged with top/skip.
 - `core_list_teams`: List the teams within a project, optionally restricted to teams the caller is a member of, and paged with top/skip.
+- `core_remove_team_iteration` **[write]**: Unassign an iteration from a team.
+- `core_update_project` **[write]**: Update an existing project (e.g. rename, change description or visibility) from a raw body. This is a long-running operation: the response is the raw operation reference; poll it with the operations_get tool to know when the update completes.
+- `core_update_team_field_values` **[write]**: Update a team's area-path field values from a raw body, e.g. {"defaultValue": "...", "values": [{"value": "...", "includeChildren": true}]}.
+- `core_update_team_settings` **[write]**: Update a team's settings from a raw body.
 
 ### wit
 - `wit_add_comment` **[write]**: Add a comment to a work item.
 - `wit_add_relation` **[write]**: Add a relation (link or attachment) to a work item. rel is the relation type, e.g. "System.LinkTypes.Related" or "AttachedFile".
+- `wit_batch_update` **[write]**: Update fields on multiple work items in a single request. Provide a list of items, each with an id and fields keyed by reference name to set.
 - `wit_create_attachment` **[write]**: Upload an attachment and get a reference URL. Binary content must be base64-encoded. Then call wit_add_relation with rel="AttachedFile" and the returned url to attach it to a work item.
 - `wit_create_work_item` **[write]**: Create a work item of a given type. Provide fields keyed by reference name, e.g. {"System.Title": "Fix bug", "System.Description": "..."}.
 - `wit_delete_tag` **[write]**: Delete a work item tag by ID or name.
 - `wit_delete_work_item` **[write]**: Delete a work item. By default it goes to the recycle bin; set destroy=true to permanently remove it.
+- `wit_get_deleted_work_item`: Get a single deleted work item from a project's recycle bin by ID.
+- `wit_get_revision`: Get a single specific revision of a work item.
 - `wit_get_work_item`: Get a single work item by ID, including its fields.
 - `wit_get_work_items`: Get multiple work items by ID in one request. Optionally restrict to specific fields.
 - `wit_list_classification_nodes`: List the classification node tree for a project. structureGroup is "areas" or "iterations". Optionally expand to a given depth.
 - `wit_list_comments`: List the comments on a work item.
+- `wit_list_deleted_work_items`: List the work items in a project's recycle bin.
 - `wit_list_fields`: List the work item field definitions in the organization.
 - `wit_list_queries`: List the saved queries and query folders in a project. Optionally expand to a given depth.
+- `wit_list_revisions`: List all revisions of a work item, optionally paginated with top/skip.
 - `wit_list_tags`: List the work item tags defined in a project.
 - `wit_list_work_item_types`: List the work item types (e.g. Bug, User Story, Task) defined in a project.
 - `wit_query`: Run a Work Item Query Language (WIQL) query and return matching work item IDs. Example: "SELECT [System.Id] FROM WorkItems WHERE [System.State] = 'Active'".
+- `wit_restore_work_item` **[write]**: Restore a work item from a project's recycle bin.
 - `wit_update_work_item` **[write]**: Update fields on an existing work item. Provide fields keyed by reference name, e.g. {"System.State": "Closed"}.
 
 ### git
 - `git_add_pr_comment` **[write]**: Add a new comment thread to a pull request.
 - `git_add_pr_reviewer` **[write]**: Add (or update) a reviewer on a pull request, optionally marking them required.
+- `git_create_annotated_tag` **[write]**: Create an annotated tag pointing at a target object (usually a commit SHA).
 - `git_create_branch` **[write]**: Create a new branch pointing at a commit SHA.
 - `git_create_commit_status` **[write]**: Post a status against a commit (state: succeeded, failed, pending, error, notApplicable).
 - `git_create_pull_request` **[write]**: Create a pull request from a source branch into a target branch.
 - `git_create_repository` **[write]**: Create a new Git repository in a project.
 - `git_delete_repository` **[write]**: Delete a Git repository by its ID.
+- `git_get_annotated_tag`: Get an annotated tag object by its object ID.
+- `git_get_commit_diffs`: Compare two versions (branches, tags, or commits) in a repository and return the file-level diff.
 - `git_get_file`: Get the text content of a file at a path, optionally at a specific branch.
+- `git_get_import_request`: Get the status of a repository import request.
+- `git_get_pr_iteration_changes`: Get the file changes for a single pull request iteration, optionally paged with top/skip.
 - `git_get_pull_request`: Get a pull request by ID.
 - `git_get_repository`: Get a Git repository by name or ID.
+- `git_import_repository` **[write]**: Start an import of an external Git repository into an existing (typically empty) repository. Use serviceEndpointId to reference stored credentials for a private source.
 - `git_list_commit_statuses`: List the statuses posted against a commit.
 - `git_list_commits`: List commits in a repository, optionally on a specific branch, filtered by author or date range, restricted to a file/folder path, and paged with top/skip.
+- `git_list_pr_iterations`: List the iterations (updates) of a pull request.
 - `git_list_pr_reviewers`: List the reviewers on a pull request and their votes.
 - `git_list_pr_threads`: List the comment threads on a pull request.
 - `git_list_pull_requests`: List pull requests in a repository, filtered by status (active, completed, abandoned, all), and optionally by creator or reviewer identity ID.
+- `git_list_pushes`: List the push history for a repository, optionally paged with top/skip and filtered to a pusher's identity ID.
 - `git_list_refs`: List refs in a repository. Use filter "heads/" for branches or "tags/" for tags. Optionally include commit statuses (and limit to the latest per pipeline) or peel annotated tags to their target commit.
 - `git_list_repositories`: List the Git repositories in a project.
 - `git_push_file` **[write]**: Add, edit, or delete a single file on a branch in one commit (push). changeType is add, edit, or delete; the branch tip is resolved automatically.
@@ -248,24 +273,34 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `git_vote_pull_request` **[write]**: Set a reviewer's vote on a pull request (10 approve, 5 approve with suggestions, 0 reset, -5 waiting, -10 reject).
 
 ### pipelines
+- `pipelines_add_build_tag` **[write]**: Add a tag to a build.
 - `pipelines_cancel_build` **[write]**: Request cancellation of an in-progress build.
+- `pipelines_create_definition` **[write]**: Create a build definition within a project from a raw definition body.
+- `pipelines_delete_definition` **[write]**: Delete a build definition by ID.
 - `pipelines_get`: Get a pipeline by ID.
 - `pipelines_get_build`: Get a single build by ID.
 - `pipelines_get_build_changes`: Get the source changes associated with a build.
 - `pipelines_get_build_log`: Get the text of a specific build log.
 - `pipelines_get_build_timeline`: Get the execution timeline of a build.
+- `pipelines_get_definition`: Get a single build definition by ID, as a raw object (definitions have a large, variable schema).
 - `pipelines_get_run`: Get a single pipeline run by ID.
 - `pipelines_list`: List the pipelines in a project.
 - `pipelines_list_artifacts`: List the artifacts produced by a build.
 - `pipelines_list_build_logs`: List the logs produced by a build.
-- `pipelines_list_builds`: List builds in a project, optionally filtered by build definition.
-- `pipelines_list_definitions`: List the build definitions in a project.
+- `pipelines_list_build_tags`: List the tags on a build.
+- `pipelines_list_builds`: List builds in a project, optionally filtered by build definition, requester identity, time range, status, result, reason, branch, or query order.
+- `pipelines_list_definitions`: List the build definitions in a project, optionally filtered by name (supports wildcards) or folder path.
 - `pipelines_list_runs`: List the runs of a pipeline.
+- `pipelines_remove_build_tag` **[write]**: Remove a tag from a build.
 - `pipelines_run` **[write]**: Queue a new run of a pipeline, optionally on a specific branch.
+- `pipelines_update_definition` **[write]**: Update an existing build definition from a raw definition body.
 
 ### release
+- `release_create_definition` **[write]**: Create a release definition in a project from a raw body.
 - `release_create_release` **[write]**: Create a new release from a release definition.
+- `release_delete_definition` **[write]**: Delete a release definition by ID.
 - `release_deploy_environment` **[write]**: Start a deployment of a release to an environment.
+- `release_get_definition`: Get a single release definition by ID.
 - `release_get_release`: Get a single release by ID.
 - `release_list_approvals`: List release approvals in a project, optionally filtered by status or assignee.
 - `release_list_definitions`: List the release definitions in a project.
@@ -273,18 +308,28 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `release_list_manual_interventions`: List the manual interventions for a release.
 - `release_list_releases`: List releases in a project, optionally filtered by release definition, creator, created-time range, status, environment status, source branch, search text, tag, or query order.
 - `release_update_approval` **[write]**: Approve or reject a release approval.
+- `release_update_definition` **[write]**: Update an existing release definition. Azure DevOps updates release definitions via PUT to the definitions collection, not a per-ID route: the body must be the full definition object, including its current id and revision. GET the definition first (release_get_definition), modify the returned object, and pass it back whole.
 - `release_update_manual_intervention` **[write]**: Approve or reject a manual intervention in a release.
 
 ### test
 - `test_add_results` **[write]**: Add test results to a test run.
+- `test_add_suite_cases` **[write]**: Add existing test case work items to a test suite.
+- `test_create_configuration` **[write]**: Create a test configuration.
 - `test_create_run` **[write]**: Create a new manual test run for a test plan.
+- `test_delete_configuration` **[write]**: Delete a test configuration.
+- `test_get_configuration`: Get a single test configuration by ID.
 - `test_get_plan`: Get a single test plan by ID.
 - `test_get_run`: Get a single test run by ID.
 - `test_list_cases`: List the test cases in a test suite.
+- `test_list_configurations`: List the test configurations in a project.
 - `test_list_plans`: List the test plans in a project.
+- `test_list_points`: List the test points (one per test case + configuration combination) in a suite.
 - `test_list_results`: List the results for a test run, with paging via top/skip and optional details to include (e.g. Iterations, WorkItems).
 - `test_list_runs`: List the test runs in a project, optionally restricted to a test plan, filtered by automated status or state, and paged via top/skip.
 - `test_list_suites`: List the test suites in a test plan.
+- `test_remove_suite_cases` **[write]**: Remove test cases from a test suite.
+- `test_update_configuration` **[write]**: Update a test configuration.
+- `test_update_points` **[write]**: Update the outcome of one or more test points (e.g. mark as Passed, Failed, Blocked).
 - `test_update_run` **[write]**: Update the state of a test run (e.g. InProgress, Completed, Aborted).
 
 ### boards
@@ -354,25 +399,36 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `audit_query_log`: Query the organization-level Azure DevOps audit log. Returns a single page of decorated audit log entries; more pages may exist. Pass continuationToken to page past the first batch.
 
 ### dtask
+- `dtask_create_deployment_group` **[write]**: Create a deployment group within a project.
 - `dtask_create_environment` **[write]**: Create a deployment environment within a project.
 - `dtask_create_variable_group` **[write]**: Create a variable group within a project from a raw body.
+- `dtask_delete_deployment_group` **[write]**: Delete a deployment group by its ID.
+- `dtask_get_deployment_group`: Get a single deployment group by its ID, optionally including its target machines.
 - `dtask_get_environment`: Get a single deployment environment by its ID.
 - `dtask_get_variable_group`: Get a single variable group by its ID.
 - `dtask_list_agent_pools`: List the organization-level agent pools, optionally filtered by pool name and/or pool type (e.g. "automation" or "deployment").
+- `dtask_list_deployment_group_targets`: List the target machines registered in a deployment group.
+- `dtask_list_deployment_groups`: List the deployment groups within a project, optionally filtered by name.
 - `dtask_list_environments`: List the deployment environments within a project.
 - `dtask_list_secure_files`: List the secure files within a project, optionally filtered by a name pattern (supports wildcards).
 - `dtask_list_variable_groups`: List the variable groups within a project, optionally filtered by group name and/or action filter (e.g. "manage").
 
 ### serviceendpoint
+- `serviceendpoint_create` **[write]**: Create a service endpoint (service connection) in a project from a raw body (name, type, url, authorization, etc., per Azure DevOps' documented schema), which must include serviceEndpointProjectReferences for the target project.
+- `serviceendpoint_delete` **[write]**: Delete a service endpoint, removing it from the projects identified by a comma-separated list of project IDs.
 - `serviceendpoint_get`: Get a single service endpoint by ID within a project.
 - `serviceendpoint_list`: List the service endpoints (service connections) in a project, optionally filtered by type or authorization scheme, and optionally including failed endpoints or extended details.
 - `serviceendpoint_list_types`: List the available service endpoint types.
+- `serviceendpoint_update` **[write]**: Update an existing service endpoint from a raw body.
 
 ### policy
 - `policy_create_configuration` **[write]**: Create a new policy configuration within a project.
+- `policy_delete_configuration` **[write]**: Delete a policy configuration from a project.
 - `policy_get_configuration`: Get a single policy configuration by its ID.
 - `policy_list_configurations`: List the policy configurations for a project, optionally filtered by repository, ref name, or policy type.
+- `policy_list_evaluations`: List the policy evaluation results (pass/fail status of each required policy) for a pull request.
 - `policy_list_types`: List the policy types available within a project.
+- `policy_update_configuration` **[write]**: Update an existing policy configuration within a project from a raw body (isEnabled, isBlocking, type, settings, etc.).
 
 ### search
 - `search_code`: Full-text search across source code in the organization, optionally scoped to one or more projects, repositories, paths, or branches (comma-separated for multiple), sorted, faceted, and paged with top/skip.
@@ -380,6 +436,12 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `search_work_items`: Full-text search across work items in the organization, optionally scoped to one or more projects and filtered by work item type, state, assigned-to identity, or area path (comma-separated for multiple), sorted, faceted, and paged with top/skip.
 
 ### processes
+- `processes_add_field` **[write]**: Add a field to a work item type within a process.
+- `processes_add_work_item_type` **[write]**: Add a new work item type to a process.
+- `processes_create` **[write]**: Create a new inherited process from a parent process (e.g. Agile, Scrum, CMMI, Basic).
+- `processes_create_behavior` **[write]**: Add a behavior to a process.
+- `processes_delete` **[write]**: Delete a process by its process type ID.
+- `processes_delete_behavior` **[write]**: Remove a behavior from a process.
 - `processes_get`: Get a single process by its process type ID.
 - `processes_list`: List the work item tracking processes in the organization.
 - `processes_list_behaviors`: List the behaviors defined within a process.
@@ -393,13 +455,19 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `entitlement_list_users`: List user access-level entitlements (licensing) for the organization, optionally filtered ($filter), paged (top/skip), or continued via a continuation token.
 
 ### notification
+- `notification_create_subscription` **[write]**: Create a notification subscription from a raw body (description, filter, channel, etc., per the ADO subscription schema).
+- `notification_delete_subscription` **[write]**: Delete a notification subscription by ID.
 - `notification_get_subscription`: Get a single notification subscription by ID.
 - `notification_list_event_types`: List the available notification event types in the organization.
 - `notification_list_subscriptions`: List the notification subscriptions in the organization, optionally filtered by target identity, publisher, or subscriber, and optionally including subscriptions otherwise unavailable to the caller.
+- `notification_update_subscription` **[write]**: Update an existing notification subscription from a raw body.
 
 ### extension
 - `extension_get`: Get a single installed extension by its publisher and extension identifiers.
+- `extension_install` **[write]**: Install an extension for the Azure DevOps organization.
 - `extension_list_installed`: List all extensions installed in the Azure DevOps organization, optionally including disabled extensions, extensions with errors, and extensions with installation issues.
+- `extension_set_state` **[write]**: Enable or disable an installed extension.
+- `extension_uninstall` **[write]**: Uninstall an extension from the Azure DevOps organization.
 
 ### tfvc
 - `tfvc_get_changeset`: Get a single TFVC changeset by ID.
@@ -412,9 +480,13 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `advsec_list_alerts`: List Azure DevOps Advanced Security alerts for a repository, optionally filtered by alert type (code, secret or dependency), state, severity, git ref, or restricted to the default branch, and paged via a continuation token.
 
 ### approvals
+- `approvals_create_check_configuration` **[write]**: Create a check configuration on a protected resource from a raw body (type, settings, resource {type, id}, timeout, etc., per Azure DevOps' documented schema, which differs by check type: approval, branch control, business hours, REST API invocation, etc.).
+- `approvals_delete_check_configuration` **[write]**: Delete a check configuration.
 - `approvals_get`: Get a pipeline run approval by its identifier.
+- `approvals_get_check_configuration`: Get a single check configuration by ID.
 - `approvals_list_check_configurations`: List the check configurations defined on a protected resource (by resource type and id).
 - `approvals_update` **[write]**: Approve or reject a pending pipeline run approval.
+- `approvals_update_check_configuration` **[write]**: Update a check configuration from a raw body.
 
 ### identities
 - `identities_read`: Look up legacy identities by search filter (e.g. 'General', 'DisplayName', 'AccountName'), filter value or descriptors, optionally including membership data (queryMembership: None, Direct, or Expanded).
@@ -439,22 +511,29 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `stats_repo_contributors`: Contribution stats (commits and change counts per author) for one repository. Optionally filter by date range.
 - `stats_work_items`: Work item breakdown by type, state, and assignee for a project (optionally scoped by a WIQL query).
 
+### favorites
+- `favorites_create` **[write]**: Create a favorite for the caller, from a raw body ({artifactId, artifactType, artifactName, artifactScope: {type, id}}) per the ADO favorite schema.
+- `favorites_delete` **[write]**: Remove one of the caller's favorites by its ID.
+- `favorites_list`: List the caller's favorites (organization-wide), optionally filtered by a comma-separated list of artifact types (e.g. 'Microsoft.TeamFoundation.WorkItemTracking.WorkItemQuery' for a saved query, 'Microsoft.TeamFoundation.Dashboards.Dashboard' for a dashboard).
+
+### deliveryplans
+- `deliveryplans_get`: Get a single delivery plan's metadata by ID.
+- `deliveryplans_list`: List the delivery plans defined in a project.
+
 ### logs
 - `logs_add` **[write]**: Record a daily work-log (journal) entry: what you worked on, optional minutes, project, linked work item, and 7pace activity. Date defaults to today.
 - `logs_delete` **[write]**: Delete a work-log entry by ID.
 - `logs_get`: Get a single work-log entry by ID.
 - `logs_list`: List work-log entries, newest first. Filter by an exact date, a date range, or only entries whose hours have not yet been logged to 7pace.
-- `logs_summary`: Aggregate work-log entries over a date or date range: total entries and minutes/hours, tickets created, hours logged, plus per-day and per-project breakdowns.
+- `logs_summary`: Aggregate work-log entries over a date (or date range): total entries and minutes/hours, tickets created, hours logged, plus per-day and per-project breakdowns.
 - `logs_update` **[write]**: Update fields of a work-log entry, including marking that a ticket was created or hours were logged. Omitted fields are left unchanged.
 
 ### sevenpace
-The 7pace Reporting OData API is read-only, so all of these are reads.
-- `sevenpace_list_worklogs`: List 7pace worklogs (the workLogsOnly entity). Filter with an OData $filter such as "Timestamp ge 2026-01-01T00:00:00Z".
-- `sevenpace_list_worklog_workitems`: List 7pace worklogs joined with their Azure DevOps work items (the workLogsWorkItems entity). Supports an OData $filter.
-- `sevenpace_list_work_items`: List work items with their rolled-up tracked time (the workItems entity). Supports an OData $filter.
 - `sevenpace_list_budgets`: List the configured 7pace budgets.
-- `sevenpace_query`: Run a raw GET against the 7pace Reporting OData API and return the response body. Use for entity sets or options not covered by the other tools, or path "$metadata" to inspect the schema.
-
+- `sevenpace_list_work_items`: List work items with their rolled-up tracked time (the workItems entity). Supports an OData $filter.
+- `sevenpace_list_worklog_workitems`: List 7pace worklogs joined with their Azure DevOps work items (the workLogsWorkItems entity). Supports an OData $filter.
+- `sevenpace_list_worklogs`: List 7pace worklogs (the workLogsOnly entity). Filter with an OData $filter such as "Timestamp ge 2026-01-01T00:00:00Z".
+- `sevenpace_query`: Run a raw GET against the 7pace Reporting OData API and return the response body. Use for entity sets or options not covered by the other tools, or path "$metadata" to inspect the schema. Entity sets include workLogsOnly, workLogsWorkItems, workItems, budgets.
 </details>
 
 ## Prompts (workflows)

@@ -239,6 +239,46 @@ func (s *service) ListApprovals(ctx context.Context, project, statusFilter, assi
 	return out.Value, nil
 }
 
+// GetDefinition gets a single release definition by ID. The result has a
+// large, variable schema, so it is returned as a raw map.
+func (s *service) GetDefinition(ctx context.Context, project string, definitionID int) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/release/definitions/%d", url.PathEscape(project), definitionID)
+	if err := s.c.VSRM.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CreateDefinition creates a release definition in a project from a raw body.
+func (s *service) CreateDefinition(ctx context.Context, project string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/release/definitions", url.PathEscape(project))
+	if err := s.c.VSRM.PostJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateDefinition updates an existing release definition. Azure DevOps
+// updates release definitions via PUT to the definitions collection (not a
+// per-ID route); the body must be the full definition object, including its
+// current id and revision.
+func (s *service) UpdateDefinition(ctx context.Context, project string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	path := fmt.Sprintf("/%s/_apis/release/definitions", url.PathEscape(project))
+	if err := s.c.VSRM.PutJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeleteDefinition deletes a release definition by ID.
+func (s *service) DeleteDefinition(ctx context.Context, project string, definitionID int) error {
+	path := fmt.Sprintf("/%s/_apis/release/definitions/%d", url.PathEscape(project), definitionID)
+	return s.c.VSRM.Delete(ctx, path, nil, nil)
+}
+
 // UpdateApproval approves or rejects a release approval.
 func (s *service) UpdateApproval(ctx context.Context, project string, approvalID int, status, comments string) (*Approval, error) {
 	body := map[string]any{"status": status}

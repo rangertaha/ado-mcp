@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
 	"github.com/rangertaha/ado-mcp/internal/client"
@@ -98,4 +99,56 @@ func (s *service) Update(ctx context.Context, project, approvalID, status, comme
 		return nil, err
 	}
 	return out.Value, nil
+}
+
+// GetCheckConfiguration retrieves a single check configuration by its ID.
+func (s *service) GetCheckConfiguration(ctx context.Context, project string, checkConfigurationID int) (*CheckConfiguration, error) {
+	path := fmt.Sprintf("/%s/_apis/pipelines/checks/configurations/%s",
+		url.PathEscape(project), url.PathEscape(strconv.Itoa(checkConfigurationID)))
+	var out CheckConfiguration
+	if err := s.c.Org.GetJSONVersion(ctx, path, nil, &out, apiVersion); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateCheckConfiguration creates a check configuration on a protected
+// resource from a raw body (type, settings, resource, timeout, etc., per
+// Azure DevOps's documented schema for each check type).
+func (s *service) CreateCheckConfiguration(ctx context.Context, project string, body map[string]any) (*CheckConfiguration, error) {
+	path := fmt.Sprintf("/%s/_apis/pipelines/checks/configurations", url.PathEscape(project))
+	var out CheckConfiguration
+	if err := s.c.Org.PostJSONVersion(ctx, path, body, &out, apiVersion); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateCheckConfiguration updates a check configuration from a raw body.
+func (s *service) UpdateCheckConfiguration(ctx context.Context, project string, checkConfigurationID int, body map[string]any) (*CheckConfiguration, error) {
+	path := fmt.Sprintf("/%s/_apis/pipelines/checks/configurations/%s",
+		url.PathEscape(project), url.PathEscape(strconv.Itoa(checkConfigurationID)))
+	var out CheckConfiguration
+	if _, err := s.c.Org.Do(ctx, client.Request{
+		Method:     "PATCH",
+		Path:       path,
+		Body:       body,
+		APIVersion: apiVersion,
+		Out:        &out,
+	}); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteCheckConfiguration deletes a check configuration.
+func (s *service) DeleteCheckConfiguration(ctx context.Context, project string, checkConfigurationID int) error {
+	path := fmt.Sprintf("/%s/_apis/pipelines/checks/configurations/%s",
+		url.PathEscape(project), url.PathEscape(strconv.Itoa(checkConfigurationID)))
+	_, err := s.c.Org.Do(ctx, client.Request{
+		Method:     "DELETE",
+		Path:       path,
+		APIVersion: apiVersion,
+	})
+	return err
 }

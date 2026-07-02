@@ -52,6 +52,23 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "git_push_file", Title: "Commit a file",
 		Description: "Add, edit, or delete a single file on a branch in one commit (push). changeType is add, edit, or delete; the branch tip is resolved automatically.", Write: true}, svc.pushFile)
 
+	server.Register(s, server.ToolDef{Name: "git_list_pr_iterations", Title: "List PR iterations",
+		Description: "List the iterations (updates) of a pull request."}, svc.listPRIterations)
+	server.Register(s, server.ToolDef{Name: "git_get_pr_iteration_changes", Title: "Get PR iteration changes",
+		Description: "Get the file changes for a single pull request iteration, optionally paged with top/skip."}, svc.getPRIterationChanges)
+	server.Register(s, server.ToolDef{Name: "git_get_commit_diffs", Title: "Get commit diffs",
+		Description: "Compare two versions (branches, tags, or commits) in a repository and return the file-level diff."}, svc.getCommitDiffs)
+	server.Register(s, server.ToolDef{Name: "git_get_annotated_tag", Title: "Get annotated tag",
+		Description: "Get an annotated tag object by its object ID."}, svc.getAnnotatedTag)
+	server.Register(s, server.ToolDef{Name: "git_create_annotated_tag", Title: "Create annotated tag",
+		Description: "Create an annotated tag pointing at a target object (usually a commit SHA).", Write: true}, svc.createAnnotatedTag)
+	server.Register(s, server.ToolDef{Name: "git_list_pushes", Title: "List pushes",
+		Description: "List the push history for a repository, optionally paged with top/skip and filtered to a pusher's identity ID."}, svc.listPushes)
+	server.Register(s, server.ToolDef{Name: "git_import_repository", Title: "Import repository",
+		Description: "Start an import of an external Git repository into an existing (typically empty) repository. Use serviceEndpointId to reference stored credentials for a private source.", Write: true}, svc.importRepository)
+	server.Register(s, server.ToolDef{Name: "git_get_import_request", Title: "Get import request",
+		Description: "Get the status of a repository import request."}, svc.getImportRequest)
+
 	server.Register(s, server.ToolDef{Name: "git_list_commit_statuses", Title: "List commit statuses",
 		Description: "List the statuses posted against a commit."}, svc.listCommitStatuses)
 	server.Register(s, server.ToolDef{Name: "git_create_repository", Title: "Create repository",
@@ -387,5 +404,114 @@ type PushFileInput struct {
 
 func (s *service) pushFile(ctx context.Context, _ *mcp.CallToolRequest, in PushFileInput) (*mcp.CallToolResult, *Push, error) {
 	out, err := s.PushFile(ctx, in.Project, in.Repo, in.Branch, in.Path, in.Content, in.Message, in.ChangeType)
+	return nil, out, err
+}
+
+// --- PR iteration, diff, tag, push, and import tools ---
+
+// PRIterationsInput identifies a pull request whose iterations to list.
+type PRIterationsInput struct {
+	Project       string `json:"project" jsonschema:"project name or ID"`
+	Repo          string `json:"repo" jsonschema:"repository name or ID"`
+	PullRequestID int    `json:"pullRequestId" jsonschema:"pull request ID"`
+}
+
+// PRIterationChangesInput identifies a single pull request iteration.
+type PRIterationChangesInput struct {
+	Project       string `json:"project" jsonschema:"project name or ID"`
+	Repo          string `json:"repo" jsonschema:"repository name or ID"`
+	PullRequestID int    `json:"pullRequestId" jsonschema:"pull request ID"`
+	IterationID   int    `json:"iterationId" jsonschema:"pull request iteration ID"`
+	Top           int    `json:"top,omitempty" jsonschema:"maximum number of changes (optional)"`
+	Skip          int    `json:"skip,omitempty" jsonschema:"number of changes to skip, for paging (optional)"`
+}
+
+// GetCommitDiffsInput compares two versions in a repository.
+type GetCommitDiffsInput struct {
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	Repo              string `json:"repo" jsonschema:"repository name or ID"`
+	Base              string `json:"base" jsonschema:"base branch, tag, or commit SHA"`
+	Target            string `json:"target" jsonschema:"target branch, tag, or commit SHA"`
+	BaseVersionType   string `json:"baseVersionType,omitempty" jsonschema:"type of base: branch (default), tag, or commit"`
+	TargetVersionType string `json:"targetVersionType,omitempty" jsonschema:"type of target: branch (default), tag, or commit"`
+}
+
+// AnnotatedTagInput identifies an annotated tag object.
+type AnnotatedTagInput struct {
+	Project  string `json:"project" jsonschema:"project name or ID"`
+	Repo     string `json:"repo" jsonschema:"repository name or ID"`
+	ObjectID string `json:"objectId" jsonschema:"annotated tag object ID"`
+}
+
+// CreateAnnotatedTagInput describes a new annotated tag.
+type CreateAnnotatedTagInput struct {
+	Project        string `json:"project" jsonschema:"project name or ID"`
+	Repo           string `json:"repo" jsonschema:"repository name or ID"`
+	Name           string `json:"name" jsonschema:"tag name, e.g. v1.0.0"`
+	TargetObjectID string `json:"targetObjectId" jsonschema:"object ID (usually a commit SHA) the tag should point at"`
+	Message        string `json:"message,omitempty" jsonschema:"tag message (optional)"`
+}
+
+// ListPushesInput filters push history.
+type ListPushesInput struct {
+	Project  string `json:"project" jsonschema:"project name or ID"`
+	Repo     string `json:"repo" jsonschema:"repository name or ID"`
+	Top      int    `json:"top,omitempty" jsonschema:"maximum number of pushes (optional)"`
+	Skip     int    `json:"skip,omitempty" jsonschema:"number of pushes to skip, for paging (optional)"`
+	PusherID string `json:"pusherId,omitempty" jsonschema:"filter to pushes made by this identity ID (optional; use identities_read to look up an ID by name/email)"`
+}
+
+// ImportRepositoryInput describes an external repository to import.
+type ImportRepositoryInput struct {
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	Repo              string `json:"repo" jsonschema:"destination repository name or ID"`
+	SourceURL         string `json:"sourceUrl" jsonschema:"URL of the external Git repository to import"`
+	ServiceEndpointID string `json:"serviceEndpointId,omitempty" jsonschema:"ID of a stored service connection with credentials for a private source (optional)"`
+}
+
+// ImportRequestInput identifies an import request.
+type ImportRequestInput struct {
+	Project         string `json:"project" jsonschema:"project name or ID"`
+	Repo            string `json:"repo" jsonschema:"repository name or ID"`
+	ImportRequestID int    `json:"importRequestId" jsonschema:"import request ID"`
+}
+
+func (s *service) listPRIterations(ctx context.Context, _ *mcp.CallToolRequest, in PRIterationsInput) (*mcp.CallToolResult, server.ListResult[PRIteration], error) {
+	out, err := s.ListPRIterations(ctx, in.Project, in.Repo, in.PullRequestID)
+	return nil, server.List(out), err
+}
+
+func (s *service) getPRIterationChanges(ctx context.Context, _ *mcp.CallToolRequest, in PRIterationChangesInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.GetPRIterationChanges(ctx, in.Project, in.Repo, in.PullRequestID, in.IterationID, in.Top, in.Skip)
+	return nil, out, err
+}
+
+func (s *service) getCommitDiffs(ctx context.Context, _ *mcp.CallToolRequest, in GetCommitDiffsInput) (*mcp.CallToolResult, map[string]any, error) {
+	out, err := s.GetCommitDiffs(ctx, in.Project, in.Repo, in.Base, in.Target, in.BaseVersionType, in.TargetVersionType)
+	return nil, out, err
+}
+
+func (s *service) getAnnotatedTag(ctx context.Context, _ *mcp.CallToolRequest, in AnnotatedTagInput) (*mcp.CallToolResult, *AnnotatedTag, error) {
+	out, err := s.GetAnnotatedTag(ctx, in.Project, in.Repo, in.ObjectID)
+	return nil, out, err
+}
+
+func (s *service) createAnnotatedTag(ctx context.Context, _ *mcp.CallToolRequest, in CreateAnnotatedTagInput) (*mcp.CallToolResult, *AnnotatedTag, error) {
+	out, err := s.CreateAnnotatedTag(ctx, in.Project, in.Repo, in.Name, in.TargetObjectID, in.Message)
+	return nil, out, err
+}
+
+func (s *service) listPushes(ctx context.Context, _ *mcp.CallToolRequest, in ListPushesInput) (*mcp.CallToolResult, server.ListResult[Push], error) {
+	out, err := s.ListPushes(ctx, in.Project, in.Repo, in.Top, in.Skip, in.PusherID)
+	return nil, server.List(out), err
+}
+
+func (s *service) importRepository(ctx context.Context, _ *mcp.CallToolRequest, in ImportRepositoryInput) (*mcp.CallToolResult, *ImportRequest, error) {
+	out, err := s.ImportRepository(ctx, in.Project, in.Repo, in.SourceURL, in.ServiceEndpointID)
+	return nil, out, err
+}
+
+func (s *service) getImportRequest(ctx context.Context, _ *mcp.CallToolRequest, in ImportRequestInput) (*mcp.CallToolResult, *ImportRequest, error) {
+	out, err := s.GetImportRequest(ctx, in.Project, in.Repo, in.ImportRequestID)
 	return nil, out, err
 }

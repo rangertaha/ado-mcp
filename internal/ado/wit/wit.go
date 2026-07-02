@@ -101,6 +101,32 @@ type Tag struct {
 	URL  string `json:"url,omitempty"`
 }
 
+// DeletedWorkItem is an entry in the work item recycle bin.
+type DeletedWorkItem struct {
+	ID            int    `json:"id"`
+	Name          string `json:"name,omitempty"`
+	Project       string `json:"project,omitempty"`
+	Type          string `json:"type,omitempty"`
+	URL           string `json:"url,omitempty"`
+	DeletedBy     any    `json:"deletedBy,omitempty"`
+	DeletedDate   string `json:"deletedDate,omitempty"`
+	DeletedReason string `json:"deletedReason,omitempty"`
+}
+
+// batchRequest is a single entry in an Azure DevOps work item $batch call.
+type batchRequest struct {
+	Method  string            `json:"method"`
+	URI     string            `json:"uri"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Body    []patchOp         `json:"body,omitempty"`
+}
+
+// BatchUpdateItem describes field changes for one work item in a batch update.
+type BatchUpdateItem struct {
+	ID     int
+	Fields map[string]any
+}
+
 // Node is a classification node (area or iteration) in the project tree.
 type Node struct {
 	ID            int    `json:"id"`
@@ -189,6 +215,98 @@ func (s *service) DeleteWorkItem(ctx context.Context, id int, destroy bool) erro
 	}
 	path := fmt.Sprintf("/_apis/wit/workitems/%d", id)
 	return s.c.Org.Delete(ctx, path, q, nil)
+}
+
+// workItemsBase returns the base path for work item requests, scoped to a
+// project when one is given. Several work item endpoints (revisions, single
+// work item gets) also work at the organization level with no project.
+func workItemsBase(project string) string {
+	if project == "" {
+		return "/_apis/wit/workitems"
+	}
+	return fmt.Sprintf("/%s/_apis/wit/workitems", url.PathEscape(project))
+}
+
+// ListRevisions returns the revisions of a work item, optionally paginated
+// with top/skip (either may be zero to omit).
+func (s *service) ListRevisions(ctx context.Context, project string, id, top, skip int) ([]WorkItem, error) {
+	q := url.Values{}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
+	}
+	var out client.List[WorkItem]
+	path := fmt.Sprintf("%s/%d/revisions", workItemsBase(project), id)
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
+}
+
+// GetRevision returns a single revision of a work item.
+func (s *service) GetRevision(ctx context.Context, project string, id, revisionNumber int) (*WorkItem, error) {
+	var wi WorkItem
+	path := fmt.Sprintf("%s/%d/revisions/%d", workItemsBase(project), id, revisionNumber)
+	if err := s.c.Org.GetJSON(ctx, path, nil, &wi); err != nil {
+		return nil, err
+	}
+	return &wi, nil
+}
+
+// ListDeletedWorkItems returns the work items in a project's recycle bin.
+func (s *service) ListDeletedWorkItems(ctx context.Context, project string) ([]DeletedWorkItem, error) {
+	var out client.List[DeletedWorkItem]
+	path := fmt.Sprintf("/%s/_apis/wit/recyclebin", url.PathEscape(project))
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
+}
+
+// GetDeletedWorkItem returns a single deleted work item from the recycle bin.
+func (s *service) GetDeletedWorkItem(ctx context.Context, project string, id int) (*DeletedWorkItem, error) {
+	var wi DeletedWorkItem
+	path := fmt.Sprintf("/%s/_apis/wit/recyclebin/%d", url.PathEscape(project), id)
+	if err := s.c.Org.GetJSON(ctx, path, nil, &wi); err != nil {
+		return nil, err
+	}
+	return &wi, nil
+}
+
+// RestoreWorkItem restores a work item from the recycle bin.
+func (s *service) RestoreWorkItem(ctx context.Context, project string, id int) (*DeletedWorkItem, error) {
+	var wi DeletedWorkItem
+	path := fmt.Sprintf("/%s/_apis/wit/recyclebin/%d", url.PathEscape(project), id)
+	body := map[string]bool{"isDeleted": false}
+	if err := s.c.Org.PatchJSON(ctx, path, nil, body, &wi, "application/json"); err != nil {
+		return nil, err
+	}
+	return &wi, nil
+}
+
+// BatchUpdate updates multiple work items in a single request using the
+// generic Azure DevOps work item $batch API.
+func (s *service) BatchUpdate(ctx context.Context, items []BatchUpdateItem) ([]map[string]any, error) {
+	reqs := make([]batchRequest, 0, len(items))
+	for _, item := range items {
+		ops := make([]patchOp, 0, len(item.Fields))
+		for name, value := range item.Fields {
+			ops = append(ops, patchOp{Op: "add", Path: "/fields/" + name, Value: value})
+		}
+		reqs = append(reqs, batchRequest{
+			Method:  "PATCH",
+			URI:     fmt.Sprintf("/_apis/wit/workitems/%d?api-version=7.1", item.ID),
+			Headers: map[string]string{"Content-Type": jsonPatchContentType},
+			Body:    ops,
+		})
+	}
+	var out []map[string]any
+	if err := s.c.Org.PostJSON(ctx, "/_apis/wit/$batch", nil, reqs, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Query runs a WIQL query and returns the matching work item references.

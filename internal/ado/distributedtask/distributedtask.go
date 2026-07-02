@@ -55,6 +55,22 @@ type SecureFile struct {
 	Name string `json:"name"`
 }
 
+// DeploymentGroup is a classic-release-era collection of deployment target
+// machines within a project.
+type DeploymentGroup struct {
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Machines    any    `json:"machines,omitempty"`
+}
+
+// DeploymentMachine is a target machine registered in a deployment group.
+type DeploymentMachine struct {
+	ID    int      `json:"id"`
+	Agent any      `json:"agent,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
+}
+
 // --- Operations ---
 
 // ListVariableGroups returns the variable groups within a project, optionally
@@ -154,6 +170,74 @@ func (s *service) ListSecureFiles(ctx context.Context, project, namePattern stri
 	}
 	var out client.List[SecureFile]
 	path := fmt.Sprintf("/%s/_apis/distributedtask/securefiles", url.PathEscape(project))
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
+}
+
+// ListDeploymentGroups returns the deployment groups within a project,
+// optionally filtered by name.
+func (s *service) ListDeploymentGroups(ctx context.Context, project, name string) ([]DeploymentGroup, error) {
+	q := url.Values{}
+	if name != "" {
+		q.Set("name", name)
+	}
+	var out client.List[DeploymentGroup]
+	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups", url.PathEscape(project))
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
+}
+
+// GetDeploymentGroup returns a single deployment group by its ID within a
+// project, optionally including its target machines.
+func (s *service) GetDeploymentGroup(ctx context.Context, project string, deploymentGroupID int, includeTargets bool) (*DeploymentGroup, error) {
+	q := url.Values{}
+	if includeTargets {
+		q.Set("expands", "machines")
+	}
+	var out DeploymentGroup
+	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups/%s",
+		url.PathEscape(project), url.PathEscape(strconv.Itoa(deploymentGroupID)))
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateDeploymentGroup creates a deployment group within a project.
+func (s *service) CreateDeploymentGroup(ctx context.Context, project, name, description string) (*DeploymentGroup, error) {
+	var out DeploymentGroup
+	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups", url.PathEscape(project))
+	body := map[string]string{"name": name, "description": description}
+	if err := s.c.Org.PostJSON(ctx, path, nil, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteDeploymentGroup deletes a deployment group by its ID within a project.
+func (s *service) DeleteDeploymentGroup(ctx context.Context, project string, deploymentGroupID int) error {
+	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups/%s",
+		url.PathEscape(project), url.PathEscape(strconv.Itoa(deploymentGroupID)))
+	return s.c.Org.Delete(ctx, path, nil, nil)
+}
+
+// ListDeploymentGroupTargets returns the target machines registered in a
+// deployment group, optionally paged with top/continuationToken.
+func (s *service) ListDeploymentGroupTargets(ctx context.Context, project string, deploymentGroupID, top int, continuationToken string) ([]DeploymentMachine, error) {
+	q := url.Values{}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
+	var out client.List[DeploymentMachine]
+	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups/%s/targets",
+		url.PathEscape(project), url.PathEscape(strconv.Itoa(deploymentGroupID)))
 	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}

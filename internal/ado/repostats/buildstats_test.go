@@ -125,3 +125,48 @@ func TestBuildStatsForProject_Error(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// --- Handler-layer tests ---
+
+func TestHandler_buildStats_ForwardsAllFieldsAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/handler-proj/_apis/build/builds" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("definitions") != "7" {
+			t.Errorf("definitions = %q, want 7 (definitionId must be wired through)", q.Get("definitions"))
+		}
+		if q.Get("$top") != "1" {
+			t.Errorf("$top = %q, want 1 (maxBuilds must be wired through)", q.Get("$top"))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"value": []map[string]any{
+			{"id": 1, "result": "succeeded", "definition": map[string]any{"id": 7, "name": "HandlerBuild"}},
+		}})
+	})
+	defer srv.Close()
+
+	in := BuildStatsInput{Project: "handler-proj", DefinitionID: 7, MaxBuilds: 1}
+	_, out, err := svc.buildStats(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.Scope != "project:handler-proj" || out.BuildsScanned != 1 || out.ByResult["succeeded"] != 1 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_buildStats_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.buildStats(context.Background(), nil, BuildStatsInput{Project: "handler-proj"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}

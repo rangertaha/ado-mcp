@@ -113,3 +113,71 @@ func TestGetPlan_Error(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// --- Handler-layer tests ---
+
+func TestHandler_listPlans_RequestsExpectedProjectAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/handler-proj/_apis/work/plans" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"hp1","name":"Handler Plan 1"},{"id":"hp2","name":"Handler Plan 2"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listPlans(context.Background(), nil, ListPlansInput{Project: "handler-proj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 2 || len(out.Items) != 2 || out.Items[0].ID != "hp1" || out.Items[1].Name != "Handler Plan 2" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listPlans_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, _, err := svc.listPlans(context.Background(), nil, ListPlansInput{Project: "handler-proj"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_getPlan_RequestsExpectedProjectAndIDAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/handler-proj/_apis/work/plans/hp1" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":"hp1","name":"Handler Plan 1","revision":9}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getPlan(context.Background(), nil, GetPlanInput{Project: "handler-proj", ID: "hp1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["id"] != "hp1" || out["name"] != "Handler Plan 1" {
+		t.Errorf("out = %+v", out)
+	}
+	if rev, ok := out["revision"].(float64); !ok || rev != 9 {
+		t.Errorf("revision = %v", out["revision"])
+	}
+}
+
+func TestHandler_getPlan_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getPlan(context.Background(), nil, GetPlanInput{Project: "handler-proj", ID: "missing"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}

@@ -3,6 +3,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +111,33 @@ func TestLoad_CacheTTL(t *testing.T) {
 	t.Setenv(EnvCacheTTL, "not-a-duration")
 	if _, err := Load(); err == nil {
 		t.Fatal("expected error for invalid duration")
+	}
+}
+
+func TestEnsureDirs_CreatesDataDirWithSecureMode(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "home", "data")
+	cfg := &Config{DataDir: dataDir}
+
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs: %v", err)
+	}
+
+	info, err := os.Stat(dataDir)
+	if err != nil {
+		t.Fatalf("data directory was not created: %v", err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("%s is not a directory", dataDir)
+	}
+	if mode := info.Mode().Perm() & 0o777; mode != 0o700 {
+		t.Errorf("data directory mode = %o, want 0700", mode)
+	}
+}
+
+func TestEnsureDirs_NoopWhenDataDirEmpty(t *testing.T) {
+	cfg := &Config{}
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs: %v", err)
 	}
 }
 

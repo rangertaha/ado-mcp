@@ -266,3 +266,205 @@ func TestListEvaluations_PropagatesError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// These tests exercise the MCP tool handler layer: input struct -> service ->
+// structured output (including ListResult wrapping), with a nil request. They
+// exist because the service-level tests above can't catch an input field that
+// is defined on the Input struct but never wired through to the service call.
+
+func TestHandler_listConfigurations(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-listcfg/_apis/policy/configurations" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("policyType"); got != "typeX" {
+			t.Errorf("policyType = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"isEnabled":true,"isBlocking":true}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listConfigurations(context.Background(), nil, ListConfigurationsInput{
+		Project: "proj-listcfg", PolicyType: "typeX",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 1 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listConfigurations_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"access denied"}`))
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.listConfigurations(context.Background(), nil, ListConfigurationsInput{Project: "proj-listcfg"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_getConfiguration(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-getcfg/_apis/policy/configurations/55" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":55,"isEnabled":true,"isBlocking":false,"url":"https://example/55"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getConfiguration(context.Background(), nil, GetConfigurationInput{Project: "proj-getcfg", ConfigurationID: 55})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 55 || !out.IsEnabled || out.IsBlocking {
+		t.Errorf("config = %+v", out)
+	}
+}
+
+func TestHandler_listTypes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-types/_apis/policy/types" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"abc","displayName":"Minimum reviewers"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listTypes(context.Background(), nil, ListTypesInput{Project: "proj-types"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != "abc" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_createConfiguration(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/proj-createcfg/_apis/policy/configurations" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":9,"isEnabled":true,"isBlocking":true}`))
+	})
+	defer srv.Close()
+
+	in := map[string]any{
+		"isEnabled":  true,
+		"isBlocking": true,
+		"type":       map[string]any{"id": "abc123"},
+	}
+	_, out, err := svc.createConfiguration(context.Background(), nil, CreateConfigurationInput{Project: "proj-createcfg", Body: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 9 {
+		t.Errorf("config = %+v", out)
+	}
+	if body["isEnabled"] != true || body["isBlocking"] != true {
+		t.Errorf("body = %v", body)
+	}
+	typ, ok := body["type"].(map[string]any)
+	if !ok || typ["id"] != "abc123" {
+		t.Errorf("type = %v", body["type"])
+	}
+}
+
+func TestHandler_updateConfiguration(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != "/proj-updatecfg/_apis/policy/configurations/77" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":77,"isEnabled":false,"isBlocking":true}`))
+	})
+	defer srv.Close()
+
+	in := map[string]any{"isEnabled": false, "isBlocking": true}
+	_, out, err := svc.updateConfiguration(context.Background(), nil, UpdateConfigurationInput{
+		Project: "proj-updatecfg", ConfigurationID: 77, Body: in,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.IsEnabled || !out.IsBlocking {
+		t.Errorf("config = %+v", out)
+	}
+	if body["isEnabled"] != false || body["isBlocking"] != true {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestHandler_deleteConfiguration(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/proj-deletecfg/_apis/policy/configurations/88" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.deleteConfiguration(context.Background(), nil, DeleteConfigurationInput{Project: "proj-deletecfg", ConfigurationID: 88})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+}
+
+func TestHandler_deleteConfiguration_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"in use"}`))
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.deleteConfiguration(context.Background(), nil, DeleteConfigurationInput{Project: "proj-deletecfg", ConfigurationID: 88}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_listEvaluations(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-evals/_apis/policy/evaluations" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		want := "vstfs:///CodeReview/CodeReviewId/22222222-3333-4444-5555-666666666666/43"
+		if got := r.URL.Query().Get("artifactId"); got != want {
+			t.Errorf("artifactId = %q, want %q", got, want)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"evaluationId":"e2","status":"rejected"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listEvaluations(context.Background(), nil, ListEvaluationsInput{
+		Project: "proj-evals", ProjectID: "22222222-3333-4444-5555-666666666666", PullRequestID: 43,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].EvaluationID != "e2" || out.Items[0].Status != "rejected" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listEvaluations_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"message":"bad artifact"}`))
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.listEvaluations(context.Background(), nil, ListEvaluationsInput{Project: "proj-evals", ProjectID: "bad", PullRequestID: 1}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}

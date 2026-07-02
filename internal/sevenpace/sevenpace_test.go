@@ -64,6 +64,73 @@ func TestListWorkItems_UsesWorkItemsEntity(t *testing.T) {
 	}
 }
 
+func TestListWorkLogsWithWorkItems_UsesWorkLogsWorkItemsEntity(t *testing.T) {
+	c, srv := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/"+entityWorkLogsWorkItems {
+			t.Errorf("path = %q, want /%s", r.URL.Path, entityWorkLogsWorkItems)
+		}
+		q := r.URL.Query()
+		if q.Get("$filter") != "Length gt 0" {
+			t.Errorf("odata options = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"value":[{"Id":"w1","WorkItem":{"Id":42}}]}`))
+	})
+	defer srv.Close()
+
+	out, err := c.ListWorkLogsWithWorkItems(context.Background(), "Length gt 0", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || out[0]["Id"] != "w1" {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestListWorkLogsWithWorkItems_PropagatesError(t *testing.T) {
+	c, srv := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"boom"}`))
+	})
+	defer srv.Close()
+
+	if _, err := c.ListWorkLogsWithWorkItems(context.Background(), "", 0); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestListBudgets_UsesBudgetsEntityAndTop(t *testing.T) {
+	c, srv := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/"+entityBudgets {
+			t.Errorf("path = %q, want /%s", r.URL.Path, entityBudgets)
+		}
+		if r.URL.Query().Get("$top") != "2" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"value":[{"Id":"b1"},{"Id":"b2"}]}`))
+	})
+	defer srv.Close()
+
+	out, err := c.ListBudgets(context.Background(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestListBudgets_PropagatesError(t *testing.T) {
+	c, srv := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"not found"}`))
+	})
+	defer srv.Close()
+
+	if _, err := c.ListBudgets(context.Background(), 0); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
 func TestQueryRaw_ReturnsBodyVerbatim(t *testing.T) {
 	c, srv := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/$metadata" {

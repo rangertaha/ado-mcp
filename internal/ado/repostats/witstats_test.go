@@ -140,3 +140,58 @@ func TestWorkItemStatsForQuery_BatchFetchError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// --- Handler-layer tests ---
+
+func TestHandler_workItemStats_ForwardsAllFieldsAndDecodes(t *testing.T) {
+	const customWIQL = "SELECT [System.Id] FROM WorkItems WHERE [System.State] = 'Active'"
+	var gotWIQL string
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/handler-proj/_apis/wit/wiql":
+			if r.URL.Query().Get("$top") != "2" {
+				t.Errorf("$top = %q, want 2 (maxItems+1, so maxItems must be wired through)", r.URL.Query().Get("$top"))
+			}
+			var body map[string]string
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &body)
+			gotWIQL = body["query"]
+			_, _ = w.Write([]byte(`{"workItems":[{"id":1}]}`))
+		case "/_apis/wit/workitems":
+			if r.URL.Query().Get("ids") != "1" {
+				t.Errorf("ids = %q", r.URL.Query().Get("ids"))
+			}
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"fields":{"System.WorkItemType":"Bug","System.State":"Active"}}]}`))
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	defer srv.Close()
+
+	in := WorkItemStatsInput{Project: "handler-proj", Wiql: customWIQL, MaxItems: 1}
+	_, out, err := svc.workItemStats(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotWIQL != customWIQL {
+		t.Errorf("wiql = %q, want %q", gotWIQL, customWIQL)
+	}
+	if out == nil || out.Scope != "project:handler-proj" || out.ItemsScanned != 1 || out.ByType["Bug"] != 1 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_workItemStats_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.workItemStats(context.Background(), nil, WorkItemStatsInput{Project: "handler-proj"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}

@@ -66,6 +66,44 @@ func TestGet_EscapesOperationIDInPath(t *testing.T) {
 	}
 }
 
+// --- Handler-layer tests ---
+
+func TestHandler_get_RequestsExpectedOperationIDAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/_apis/operations/handler-op-42" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":"handler-op-42","status":"inProgress","url":"https://dev.azure.com/y","resultMessage":"working","detailedMessage":"still going"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.get(context.Background(), nil, GetInput{OperationID: "handler-op-42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != "handler-op-42" || out.Status != "inProgress" {
+		t.Errorf("out = %+v", out)
+	}
+	if out.URL != "https://dev.azure.com/y" || out.ResultMessage != "working" || out.DetailedMessage != "still going" {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_get_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"operation not found"}`, http.StatusNotFound)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.get(context.Background(), nil, GetInput{OperationID: "missing"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}
+
 func TestGet_PropagatesAPIError(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"operation not found"}`, http.StatusNotFound)

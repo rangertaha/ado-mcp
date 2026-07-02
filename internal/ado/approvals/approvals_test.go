@@ -361,6 +361,214 @@ func TestDeleteCheckConfiguration_PropagatesAPIError(t *testing.T) {
 	}
 }
 
+// --- Handler-layer tests ---
+//
+// These exercise the MCP tool handlers directly (Input struct -> service ->
+// structured output), to catch the bug class where a handler forgets to wire
+// an input field through to the underlying service call.
+
+func TestHandler_get_RequestsExpectedPathAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/handler-proj/_apis/pipelines/approvals/appr-77" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":"appr-77","status":"pending"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.get(context.Background(), nil, GetInput{Project: "handler-proj", ApprovalID: "appr-77"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != "appr-77" || out.Status != "pending" {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_get_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.get(context.Background(), nil, GetInput{Project: "handler-proj", ApprovalID: "missing"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}
+
+func TestHandler_listCheckConfigurations_ForwardsFiltersAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/handler-proj/_apis/pipelines/checks/configurations" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("resourceType") != "endpoint" || q.Get("resourceId") != "ep-9" {
+			t.Errorf("resourceType/resourceId = %q/%q", q.Get("resourceType"), q.Get("resourceId"))
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":3}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listCheckConfigurations(context.Background(), nil, ListCheckConfigurationsInput{
+		Project: "handler-proj", ResourceType: "endpoint", ResourceID: "ep-9",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 3 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_update_SendsStatusAndCommentWrapsList(t *testing.T) {
+	var body []map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/handler-proj/_apis/pipelines/approvals" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"appr-77","status":"approved"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.update(context.Background(), nil, UpdateInput{
+		Project: "handler-proj", ApprovalID: "appr-77", Status: "approved", Comment: "ship it",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 {
+		t.Errorf("ListResult = %+v", out)
+	}
+	if len(body) != 1 || body[0]["approvalId"] != "appr-77" || body[0]["status"] != "approved" || body[0]["comment"] != "ship it" {
+		t.Errorf("posted body = %+v", body)
+	}
+}
+
+func TestHandler_getCheckConfiguration_RequestsExpectedIDAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/handler-proj/_apis/pipelines/checks/configurations/55" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":55,"type":{"name":"Approval"}}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getCheckConfiguration(context.Background(), nil, GetCheckConfigurationInput{
+		Project: "handler-proj", CheckConfigurationID: 55,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 55 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_createCheckConfiguration_PostsBodyVerbatimAndDecodes(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/handler-proj/_apis/pipelines/checks/configurations" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":88,"type":{"name":"Approval"}}`))
+	})
+	defer srv.Close()
+
+	in := CreateCheckConfigurationInput{
+		Project: "handler-proj",
+		Body:    map[string]any{"timeout": 999, "type": map[string]any{"name": "Approval"}},
+	}
+	_, out, err := svc.createCheckConfiguration(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 88 {
+		t.Errorf("out = %+v", out)
+	}
+	if body["timeout"].(float64) != 999 {
+		t.Errorf("posted body = %+v", body)
+	}
+}
+
+func TestHandler_updateCheckConfiguration_PatchesIDAndBody(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/handler-proj/_apis/pipelines/checks/configurations/66" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":66,"settings":{"approvers":["u1"]}}`))
+	})
+	defer srv.Close()
+
+	in := UpdateCheckConfigurationInput{
+		Project:              "handler-proj",
+		CheckConfigurationID: 66,
+		Body:                 map[string]any{"timeout": 111},
+	}
+	_, out, err := svc.updateCheckConfiguration(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 66 {
+		t.Errorf("out = %+v", out)
+	}
+	if body["timeout"].(float64) != 111 {
+		t.Errorf("posted body = %+v", body)
+	}
+}
+
+func TestHandler_deleteCheckConfiguration_SendsDeleteAndReturnsEmptyStruct(t *testing.T) {
+	var sawDelete bool
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		sawDelete = true
+		if r.Method != http.MethodDelete || r.URL.Path != "/handler-proj/_apis/pipelines/checks/configurations/77" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.deleteCheckConfiguration(context.Background(), nil, DeleteCheckConfigurationInput{
+		Project: "handler-proj", CheckConfigurationID: 77,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+	if !sawDelete {
+		t.Error("expected a DELETE request")
+	}
+}
+
+func TestHandler_deleteCheckConfiguration_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"in use"}`, http.StatusConflict)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.deleteCheckConfiguration(context.Background(), nil, DeleteCheckConfigurationInput{
+		Project: "handler-proj", CheckConfigurationID: 77,
+	})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}
+
 // TestAllEndpoints_PinTheSameAPIVersion is the safety net requested for this
 // package: every approvals/checks endpoint (the pre-existing reads and the
 // check-configuration CRUD added this session) must negotiate with the exact

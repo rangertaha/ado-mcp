@@ -267,3 +267,115 @@ func TestListGroups_MalformedResponse(t *testing.T) {
 		t.Fatal("expected decode error, got nil")
 	}
 }
+
+// --- Handler tests ---
+// These exercise the MCP tool handler layer directly: Input struct -> service
+// call -> structured output, verifying every input field reaches the HTTP
+// request and previously-removed dead params (top/skip/filter on the
+// groupentitlements endpoint, top/skip on the userentitlements endpoint) are
+// never sent by the handler either.
+
+func TestHandler_listUsers_WiresFilterAndContinuationToken(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("$filter") != "name eq bob" {
+			t.Errorf("$filter = %q", q.Get("$filter"))
+		}
+		if q.Get("continuationToken") != "cont-tok" {
+			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
+		}
+		for k := range q {
+			if k != "$filter" && k != "continuationToken" && k != "api-version" {
+				t.Errorf("unexpected query param %q in %q (dead top/skip must never be sent)", k, r.URL.RawQuery)
+			}
+		}
+		_, _ = w.Write([]byte(`{"members":[{"id":"u1"}],"totalCount":1}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listUsers(context.Background(), nil, ListUsersInput{Filter: "name eq bob", ContinuationToken: "cont-tok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.TotalCount != 1 || len(out.Members) != 1 || out.Members[0].ID != "u1" {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_listUsers_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"boom"}`))
+	})
+	defer srv.Close()
+
+	_, _, err := svc.listUsers(context.Background(), nil, ListUsersInput{})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_getUser_WiresUserID(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_apis/userentitlements/user-42" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":"user-42","dateCreated":"2024-02-02"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getUser(context.Background(), nil, GetUserInput{UserID: "user-42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != "user-42" || out.DateCreated != "2024-02-02" {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_getUser_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"not found"}`))
+	})
+	defer srv.Close()
+
+	_, _, err := svc.getUser(context.Background(), nil, GetUserInput{UserID: "missing"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_listGroups_NoDeadParamsAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		for k := range q {
+			if k != "api-version" {
+				t.Errorf("unexpected query param %q in %q (filter/top/skip must never be sent)", k, r.URL.RawQuery)
+			}
+		}
+		_, _ = w.Write([]byte(`[{"id":"g1"},{"id":"g2"}]`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listGroups(context.Background(), nil, EmptyInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 2 || len(out.Items) != 2 || out.Items[0].ID != "g1" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listGroups_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"message":"unavailable"}`))
+	})
+	defer srv.Close()
+
+	_, _, err := svc.listGroups(context.Background(), nil, EmptyInput{})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}

@@ -658,3 +658,460 @@ func TestConfigValues_NilForEmptyMap(t *testing.T) {
 		t.Errorf("got %+v, want nil", out)
 	}
 }
+
+// These tests exercise the MCP tool handler layer: input struct -> service ->
+// structured output (including ListResult wrapping), with a nil request. They
+// exist because the service-level tests above can't catch an input field that
+// is defined on the Input struct but never wired through to the service call.
+
+func TestHandler_listPlans(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-plans/_apis/testplan/plans" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"name":"Plan A"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listPlans(context.Background(), nil, ListPlansInput{Project: "proj-plans"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 1 || out.Items[0].Name != "Plan A" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_getPlan(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-plan/_apis/testplan/plans/11" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":11,"name":"Plan B","state":"Active"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getPlan(context.Background(), nil, GetPlanInput{Project: "proj-plan", PlanID: 11})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 11 || out.Name != "Plan B" || out.State != "Active" {
+		t.Errorf("plan = %+v", out)
+	}
+}
+
+func TestHandler_getPlan_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.getPlan(context.Background(), nil, GetPlanInput{Project: "proj-plan", PlanID: 999}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_listSuites(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-suites/_apis/testplan/Plans/22/suites" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":2,"name":"Suite A"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listSuites(context.Background(), nil, ListSuitesInput{Project: "proj-suites", PlanID: 22})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 2 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listTestCases(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-cases/_apis/testplan/Plans/33/Suites/44/TestCase" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"workItem":{"id":100}}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listTestCases(context.Background(), nil, ListTestCasesInput{Project: "proj-cases", PlanID: 33, SuiteID: 44})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listRuns(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-runs/_apis/test/runs" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("planId") != "55" || q.Get("includeRunDetails") != "true" || q.Get("automated") != "true" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":5,"name":"Run 5"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listRuns(context.Background(), nil, ListRunsInput{
+		Project: "proj-runs", PlanID: 55, IncludeRunDetails: true, Automated: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 5 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_getRun(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-run/_apis/test/runs/66" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":66,"name":"Run 66","state":"Completed"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getRun(context.Background(), nil, GetRunInput{Project: "proj-run", RunID: 66})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 66 || out.Name != "Run 66" {
+		t.Errorf("run = %+v", out)
+	}
+}
+
+func TestHandler_listResults(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-results/_apis/test/Runs/77/results" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("$skip") != "5" || q.Get("$top") != "20" || q.Get("detailsToInclude") != "Iterations,WorkItems" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"outcome":"Passed"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listResults(context.Background(), nil, ListResultsInput{
+		Project: "proj-results", RunID: 77, Skip: 5, Top: 20, DetailsToInclude: "Iterations,WorkItems",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].Outcome != "Passed" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_createRun(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/proj-createrun/_apis/test/runs" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":88,"name":"New Run"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.createRun(context.Background(), nil, CreateRunInput{Project: "proj-createrun", Name: "New Run", PlanID: 88})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 88 {
+		t.Errorf("run = %+v", out)
+	}
+	if body["name"] != "New Run" {
+		t.Errorf("body = %v", body)
+	}
+	plan, ok := body["plan"].(map[string]any)
+	if !ok || plan["id"].(float64) != 88 {
+		t.Errorf("plan = %v", body["plan"])
+	}
+}
+
+func TestHandler_updateRun(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/proj-updaterun/_apis/test/runs/99" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":99,"state":"Aborted"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.updateRun(context.Background(), nil, UpdateRunInput{Project: "proj-updaterun", RunID: 99, State: "Aborted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.State != "Aborted" {
+		t.Errorf("run = %+v", out)
+	}
+	if body["state"] != "Aborted" {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestHandler_addResults(t *testing.T) {
+	var body []any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/proj-addresults/_apis/test/Runs/100/results" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"outcome":"Passed"}]}`))
+	})
+	defer srv.Close()
+
+	results := []any{map[string]any{"outcome": "Passed", "testCase": map[string]any{"id": "1"}}}
+	_, out, err := svc.addResults(context.Background(), nil, AddResultsInput{Project: "proj-addresults", RunID: 100, Results: results})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 {
+		t.Errorf("ListResult = %+v", out)
+	}
+	if len(body) != 1 {
+		t.Errorf("body = %+v", body)
+	}
+	item, ok := body[0].(map[string]any)
+	if !ok || item["outcome"] != "Passed" {
+		t.Errorf("body[0] = %v", body[0])
+	}
+}
+
+func TestHandler_addSuiteCases(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/proj-addsuite/_apis/test/Plans/111/Suites/222/testcases/1,2,3" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":2,"value":[{"workItem":{"id":1}},{"workItem":{"id":2}}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.addSuiteCases(context.Background(), nil, AddSuiteCasesInput{
+		Project: "proj-addsuite", PlanID: 111, SuiteID: 222, TestCaseIDs: "1,2,3",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 2 || len(out.Items) != 2 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_removeSuiteCases(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/proj-removesuite/_apis/test/Plans/333/Suites/444/testcases/4,5" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.removeSuiteCases(context.Background(), nil, RemoveSuiteCasesInput{
+		Project: "proj-removesuite", PlanID: 333, SuiteID: 444, TestCaseIDs: "4,5",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+}
+
+func TestHandler_listPoints(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-points/_apis/test/Plans/555/Suites/666/points" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("testCaseId") != "777" || q.Get("$top") != "10" || q.Get("$skip") != "2" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"outcome":"Passed"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listPoints(context.Background(), nil, ListPointsInput{
+		Project: "proj-points", PlanID: 555, SuiteID: 666, TestCaseID: "777", Top: 10, Skip: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 1 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_updatePoints(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/proj-updatepoints/_apis/test/Plans/888/Suites/999/points/1,2" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"outcome":"Failed"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.updatePoints(context.Background(), nil, UpdatePointsInput{
+		Project: "proj-updatepoints", PlanID: 888, SuiteID: 999, PointIDs: "1,2", Outcome: "Failed",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].Outcome != "Failed" {
+		t.Errorf("ListResult = %+v", out)
+	}
+	if body["outcome"] != "Failed" {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestHandler_listConfigurations(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-listcfg/_apis/testplan/configurations" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("$top") != "15" || q.Get("$skip") != "3" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"name":"Config A"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listConfigurations(context.Background(), nil, ListConfigurationsInput{
+		Project: "proj-listcfg", Top: 15, Skip: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].Name != "Config A" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_getConfiguration(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-getcfg/_apis/testplan/configurations/1234" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":1234,"name":"Config B"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getConfiguration(context.Background(), nil, GetConfigurationInput{Project: "proj-getcfg", ConfigurationID: 1234})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 1234 || out.Name != "Config B" {
+		t.Errorf("config = %+v", out)
+	}
+}
+
+func TestHandler_createConfiguration(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/proj-createcfg/_apis/testplan/configurations" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":10,"name":"Config C"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.createConfiguration(context.Background(), nil, CreateConfigurationInput{
+		Project: "proj-createcfg", Name: "Config C", Description: "a desc", Values: map[string]string{"Browser": "Chrome"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != 10 {
+		t.Errorf("config = %+v", out)
+	}
+	if body["name"] != "Config C" || body["description"] != "a desc" {
+		t.Errorf("body = %v", body)
+	}
+	values, ok := body["values"].([]any)
+	if !ok || len(values) != 1 {
+		t.Fatalf("values = %v", body["values"])
+	}
+}
+
+func TestHandler_updateConfiguration(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/proj-updatecfg/_apis/testplan/configurations/5678" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":5678,"name":"Renamed"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.updateConfiguration(context.Background(), nil, UpdateConfigurationInput{
+		Project: "proj-updatecfg", ConfigurationID: 5678, Name: "Renamed", Description: "new desc", Values: map[string]string{"OS": "Linux"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.Name != "Renamed" {
+		t.Errorf("config = %+v", out)
+	}
+	if body["name"] != "Renamed" || body["description"] != "new desc" {
+		t.Errorf("body = %v", body)
+	}
+	values, ok := body["values"].([]any)
+	if !ok || len(values) != 1 {
+		t.Fatalf("values = %v", body["values"])
+	}
+}
+
+func TestHandler_deleteConfiguration(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/proj-deletecfg/_apis/testplan/configurations/9999" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.deleteConfiguration(context.Background(), nil, DeleteConfigurationInput{Project: "proj-deletecfg", ConfigurationID: 9999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+}
+
+func TestHandler_deleteConfiguration_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"in use"}`))
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.deleteConfiguration(context.Background(), nil, DeleteConfigurationInput{Project: "proj-deletecfg", ConfigurationID: 9999}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}

@@ -49,6 +49,49 @@ func TestGetMe_RequestsExpectedPathAndDecodes(t *testing.T) {
 	}
 }
 
+// --- Handler-layer tests ---
+
+func TestHandler_getMe_RequestsExpectedPathAndDecodes(t *testing.T) {
+	clients, srv := newTestClients(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/_apis/profile/profiles/me" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		if v := r.URL.Query().Get("api-version"); v != "7.1-preview.3" {
+			t.Errorf("api-version = %q, want %q", v, "7.1-preview.3")
+		}
+		_, _ = w.Write([]byte(`{"id":"handler-user","displayName":"Handler User","emailAddress":"handler@example.com","publicAlias":"hu","coreRevision":7,"timeStamp":"2026-02-02T00:00:00Z","revision":9}`))
+	})
+	defer srv.Close()
+
+	svc := &service{c: clients}
+	_, out, err := svc.getMe(context.Background(), nil, EmptyInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != "handler-user" || out.DisplayName != "Handler User" || out.EmailAddress != "handler@example.com" {
+		t.Errorf("out = %+v", out)
+	}
+	if out.PublicAlias != "hu" || out.CoreRevision != 7 || out.Revision != 9 || out.TimeStamp != "2026-02-02T00:00:00Z" {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_getMe_PropagatesError(t *testing.T) {
+	clients, srv := newTestClients(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
+	})
+	defer srv.Close()
+
+	svc := &service{c: clients}
+	_, out, err := svc.getMe(context.Background(), nil, EmptyInput{})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}
+
 func TestGetMe_PropagatesAPIError(t *testing.T) {
 	clients, srv := newTestClients(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)

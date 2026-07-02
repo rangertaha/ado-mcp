@@ -288,3 +288,177 @@ func TestListWidgets_PropagatesAPIError(t *testing.T) {
 		t.Errorf("StatusCode = %d", apiErr.StatusCode)
 	}
 }
+
+// --- Handler tests ---
+// These exercise the MCP tool handler layer directly: Input struct -> service
+// call -> structured output, verifying every input field reaches the HTTP
+// request and the service's return value decodes correctly through the
+// handler.
+
+func TestHandler_listDashboards_WiresProjectAndTeam(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-h/team-h/_apis/dashboard/dashboards" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"dh1","name":"Handler Dash"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listDashboards(context.Background(), nil, ListDashboardsInput{Project: "proj-h", Team: "team-h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != "dh1" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listDashboards_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, _, err := svc.listDashboards(context.Background(), nil, ListDashboardsInput{Project: "p", Team: "t"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_getDashboard_WiresProjectTeamAndDashboardID(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-h/team-h/_apis/dashboard/dashboards/dash-h" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":"dash-h","name":"Handler Dash"}`))
+	})
+	defer srv.Close()
+
+	in := GetDashboardInput{Project: "proj-h", Team: "team-h", DashboardID: "dash-h"}
+	_, out, err := svc.getDashboard(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != "dash-h" || out.Name != "Handler Dash" {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_getDashboard_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+	})
+	defer srv.Close()
+
+	_, _, err := svc.getDashboard(context.Background(), nil, GetDashboardInput{Project: "p", Team: "t", DashboardID: "missing"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_listWidgets_WiresProjectTeamAndDashboardID(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj-h/team-h/_apis/dashboard/dashboards/dash-h/widgets" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"wh1","name":"Handler Widget"}]}`))
+	})
+	defer srv.Close()
+
+	in := ListWidgetsInput{Project: "proj-h", Team: "team-h", DashboardID: "dash-h"}
+	_, out, err := svc.listWidgets(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != "wh1" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listWidgets_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, _, err := svc.listWidgets(context.Background(), nil, ListWidgetsInput{Project: "p", Team: "t", DashboardID: "d"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_createDashboard_WiresProjectTeamAndName(t *testing.T) {
+	var gotBody map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/proj-h/team-h/_apis/dashboard/dashboards" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &gotBody)
+		_, _ = w.Write([]byte(`{"id":"dh-new","name":"Brand New"}`))
+	})
+	defer srv.Close()
+
+	in := CreateDashboardInput{Project: "proj-h", Team: "team-h", Name: "Brand New"}
+	_, out, err := svc.createDashboard(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ID != "dh-new" || out.Name != "Brand New" {
+		t.Errorf("out = %+v", out)
+	}
+	if gotBody["name"] != "Brand New" {
+		t.Errorf("body = %v", gotBody)
+	}
+}
+
+func TestHandler_createDashboard_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"bad request"}`, http.StatusBadRequest)
+	})
+	defer srv.Close()
+
+	_, _, err := svc.createDashboard(context.Background(), nil, CreateDashboardInput{Project: "p", Team: "t", Name: "n"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_deleteDashboard_WiresProjectTeamAndDashboardID(t *testing.T) {
+	called := false
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		if r.Method != http.MethodDelete || r.URL.Path != "/proj-h/team-h/_apis/dashboard/dashboards/dash-h" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	in := DeleteDashboardInput{Project: "proj-h", Team: "team-h", DashboardID: "dash-h"}
+	_, out, err := svc.deleteDashboard(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+	if !called {
+		t.Fatal("expected server to be called")
+	}
+}
+
+func TestHandler_deleteDashboard_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"cannot delete"}`, http.StatusForbidden)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.deleteDashboard(context.Background(), nil, DeleteDashboardInput{Project: "p", Team: "t", DashboardID: "d"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}

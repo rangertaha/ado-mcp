@@ -262,3 +262,142 @@ func TestOrgStats_ListProjectsError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// --- Handler-layer tests ---
+//
+// These exercise the MCP tool handlers directly (Input struct -> service ->
+// structured output), so that an input field defined but never wired through
+// to the service call (a real bug class this project hit) would be caught.
+
+func TestHandler_repoContributors_ForwardsAllFieldsAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/handler-proj/_apis/git/repositories/handler-repo/commits" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("searchCriteria.fromDate") != "2026-01-01" || q.Get("searchCriteria.toDate") != "2026-01-31" {
+			t.Errorf("fromDate/toDate = %q/%q", q.Get("searchCriteria.fromDate"), q.Get("searchCriteria.toDate"))
+		}
+		if q.Get("searchCriteria.$top") != "1" {
+			t.Errorf("$top = %q, want 1 (maxCommits must be wired through)", q.Get("searchCriteria.$top"))
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"commitId":"a","author":{"name":"Ada","email":"ada@x"}}]}`))
+	})
+	defer srv.Close()
+
+	in := RepoContributorsInput{Project: "handler-proj", Repo: "handler-repo", FromDate: "2026-01-01", ToDate: "2026-01-31", MaxCommits: 1}
+	_, out, err := svc.repoContributors(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.Scope != "repo:handler-repo" || out.CommitsScanned != 1 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_repoContributors_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.repoContributors(context.Background(), nil, RepoContributorsInput{Project: "handler-proj", Repo: "handler-repo"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}
+
+func TestHandler_projectContributors_ForwardsAllFieldsAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/handler-proj/_apis/git/repositories":
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"hr1","name":"HandlerRepo"}]}`))
+		case "/handler-proj/_apis/git/repositories/hr1/commits":
+			q := r.URL.Query()
+			if q.Get("searchCriteria.fromDate") != "2026-02-01" || q.Get("searchCriteria.toDate") != "2026-02-28" {
+				t.Errorf("fromDate/toDate = %q/%q", q.Get("searchCriteria.fromDate"), q.Get("searchCriteria.toDate"))
+			}
+			if q.Get("searchCriteria.$top") != "5" {
+				t.Errorf("$top = %q, want 5 (maxCommits must be wired through)", q.Get("searchCriteria.$top"))
+			}
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"commitId":"a","author":{"name":"Ada","email":"ada@x"}}]}`))
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	defer srv.Close()
+
+	in := ProjectStatsInput{Project: "handler-proj", FromDate: "2026-02-01", ToDate: "2026-02-28", MaxCommits: 5}
+	_, out, err := svc.projectContributors(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.Scope != "project:handler-proj" || out.Repositories != 1 || out.CommitsScanned != 1 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_projectContributors_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.projectContributors(context.Background(), nil, ProjectStatsInput{Project: "handler-proj"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}
+
+func TestHandler_orgContributors_ForwardsAllFieldsAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_apis/projects":
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"hp1","name":"HandlerProject"}]}`))
+		case "/hp1/_apis/git/repositories":
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"hr1","name":"HandlerRepo"}]}`))
+		case "/hp1/_apis/git/repositories/hr1/commits":
+			q := r.URL.Query()
+			if q.Get("searchCriteria.fromDate") != "2026-03-01" || q.Get("searchCriteria.toDate") != "2026-03-31" {
+				t.Errorf("fromDate/toDate = %q/%q", q.Get("searchCriteria.fromDate"), q.Get("searchCriteria.toDate"))
+			}
+			if q.Get("searchCriteria.$top") != "3" {
+				t.Errorf("$top = %q, want 3 (maxCommits must be wired through)", q.Get("searchCriteria.$top"))
+			}
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"commitId":"a","author":{"name":"Ada","email":"ada@x"}}]}`))
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	defer srv.Close()
+
+	in := OrgStatsInput{FromDate: "2026-03-01", ToDate: "2026-03-31", MaxCommits: 3}
+	_, out, err := svc.orgContributors(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.Scope != "org" || out.Repositories != 1 || out.CommitsScanned != 1 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_orgContributors_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.orgContributors(context.Background(), nil, OrgStatsInput{})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}

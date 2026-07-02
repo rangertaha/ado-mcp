@@ -192,3 +192,145 @@ func TestDelete_Error(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// --- Handler-layer tests ---
+//
+// These re-verify, at the MCP handler layer (Input struct -> handler ->
+// structured output), the two properties that matter most for this package:
+// every request is organization-scoped only (no project segment anywhere in
+// the path) and every request pins the "7.1-preview.1" api-version override
+// rather than falling back to the client's default.
+
+func TestHandler_list_OrgScopedPinnedVersionForwardsFilterAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/_apis/favorite/favorites" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		if strings.Contains(r.URL.Path, "proj") {
+			t.Errorf("path must not contain a project segment: %s", r.URL.Path)
+		}
+		if v := r.URL.Query().Get("api-version"); v != apiVersion {
+			t.Errorf("api-version = %q, want %q", v, apiVersion)
+		}
+		if got := r.URL.Query().Get("artifactTypes"); got != "Microsoft.TeamFoundation.WorkItemTracking.WorkItemQuery" {
+			t.Errorf("artifactTypes = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"handler-fav-1"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.list(context.Background(), nil, ListInput{ArtifactTypes: "Microsoft.TeamFoundation.WorkItemTracking.WorkItemQuery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 {
+		t.Errorf("ListResult = %+v", out)
+	}
+	fav, ok := out.Items[0].(map[string]any)
+	if !ok || fav["id"] != "handler-fav-1" {
+		t.Errorf("item = %+v", out.Items[0])
+	}
+}
+
+func TestHandler_list_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, _, err := svc.list(context.Background(), nil, ListInput{})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_create_OrgScopedPinnedVersionPostsBodyVerbatim(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/favorite/favorites" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		if strings.Contains(r.URL.Path, "proj") {
+			t.Errorf("path must not contain a project segment: %s", r.URL.Path)
+		}
+		if v := r.URL.Query().Get("api-version"); v != apiVersion {
+			t.Errorf("api-version = %q, want %q", v, apiVersion)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":"handler-fav-2","artifactId":"456"}`))
+	})
+	defer srv.Close()
+
+	in := CreateInput{Body: map[string]any{
+		"artifactId":   "456",
+		"artifactType": "Microsoft.TeamFoundation.Dashboards.Dashboard",
+		"artifactName": "Handler Dashboard",
+	}}
+	_, out, err := svc.create(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["id"] != "handler-fav-2" {
+		t.Errorf("out = %+v", out)
+	}
+	if body["artifactId"] != "456" || body["artifactName"] != "Handler Dashboard" {
+		t.Errorf("posted body = %+v", body)
+	}
+}
+
+func TestHandler_create_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"invalid"}`, http.StatusBadRequest)
+	})
+	defer srv.Close()
+
+	_, _, err := svc.create(context.Background(), nil, CreateInput{Body: map[string]any{"artifactId": "x"}})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_delete_OrgScopedPinnedVersionSendsDeleteAndReturnsEmptyStruct(t *testing.T) {
+	var sawDelete bool
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		sawDelete = true
+		if r.Method != http.MethodDelete || r.URL.Path != "/_apis/favorite/favorites/handler-fav-3" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		if strings.Contains(r.URL.Path, "proj") {
+			t.Errorf("path must not contain a project segment: %s", r.URL.Path)
+		}
+		if v := r.URL.Query().Get("api-version"); v != apiVersion {
+			t.Errorf("api-version = %q, want %q", v, apiVersion)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.delete(context.Background(), nil, DeleteInput{FavoriteID: "handler-fav-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+	if !sawDelete {
+		t.Error("expected a DELETE request")
+	}
+}
+
+func TestHandler_delete_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.delete(context.Background(), nil, DeleteInput{FavoriteID: "missing"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}

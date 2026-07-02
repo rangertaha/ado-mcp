@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -286,5 +288,279 @@ func TestDo_DoesNotRetryNonVersion400(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("non-version 400 must not retry; got %d calls", calls)
+	}
+}
+
+// roundTripperFunc adapts a function to http.RoundTripper so tests can prove a
+// custom *http.Client (set via WithHTTPClient) is the one actually used.
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestWithHTTPClient_UsesCustomClient(t *testing.T) {
+	var used bool
+	custom := &http.Client{
+		Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+			used = true
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+			}, nil
+		}),
+	}
+
+	c, err := New("https://example.invalid", NewBearerAuthorizer("t"), WithHTTPClient(custom))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := c.GetJSON(context.Background(), "/x", nil, &out); err != nil {
+		t.Fatalf("GetJSON: %v", err)
+	}
+	if !used {
+		t.Error("expected the custom http.Client's RoundTripper to be used")
+	}
+}
+
+func TestWithUserAgent_SetsHeader(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("User-Agent")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"), WithUserAgent("my-agent/1.0"))
+	var out map[string]any
+	if err := c.GetJSON(context.Background(), "/x", nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got != "my-agent/1.0" {
+		t.Errorf("User-Agent = %q, want %q", got, "my-agent/1.0")
+	}
+}
+
+func TestWithUserAgent_DefaultWhenUnset(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("User-Agent")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	var out map[string]any
+	if err := c.GetJSON(context.Background(), "/x", nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got != "ado-mcp" {
+		t.Errorf("default User-Agent = %q, want %q", got, "ado-mcp")
+	}
+}
+
+func TestRawBody_String(t *testing.T) {
+	rb := &RawBody{Bytes: []byte("hello raw body")}
+	if got := rb.String(); got != "hello raw body" {
+		t.Errorf("String() = %q, want %q", got, "hello raw body")
+	}
+}
+
+func TestAPIError_Error(t *testing.T) {
+	cases := []struct {
+		name string
+		err  *APIError
+		want string
+	}{
+		{
+			name: "message present",
+			err: &APIError{
+				Method: "GET", URL: "/_apis/wit/workitems/9999", StatusCode: 404,
+				Message: "TF401232: work item does not exist", TypeKey: "WorkItemDoesNotExist",
+			},
+			want: "GET /_apis/wit/workitems/9999 -> HTTP 404: TF401232: work item does not exist",
+		},
+		{
+			name: "no message falls back to body",
+			err: &APIError{
+				Method: "POST", URL: "/x", StatusCode: 500,
+				Body: "internal server error",
+			},
+			want: "POST /x -> HTTP 500: internal server error",
+		},
+		{
+			name: "no message and no body",
+			err: &APIError{
+				Method: "DELETE", URL: "/y", StatusCode: 503,
+			},
+			want: "DELETE /y -> HTTP 503: (no response body)",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.err.Error(); got != tc.want {
+				t.Errorf("Error() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPutJSON_SendsPUTAndDecodes(t *testing.T) {
+	var gotMethod, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"id":"put-1"}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := c.PutJSON(context.Background(), "/things/1", nil, map[string]string{"name": "x"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPut {
+		t.Errorf("method = %q, want PUT", gotMethod)
+	}
+	if gotBody != `{"name":"x"}` {
+		t.Errorf("body = %q", gotBody)
+	}
+	if out.ID != "put-1" {
+		t.Errorf("id = %q", out.ID)
+	}
+}
+
+func TestPatchJSON_SendsPATCHWithContentType(t *testing.T) {
+	var gotMethod, gotCT string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotCT = r.Header.Get("Content-Type")
+		_, _ = w.Write([]byte(`{"id":"patch-1"}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := c.PatchJSON(context.Background(), "/things/1", nil, map[string]string{"name": "x"}, &out, "application/json-patch+json"); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPatch {
+		t.Errorf("method = %q, want PATCH", gotMethod)
+	}
+	if gotCT != "application/json-patch+json" {
+		t.Errorf("content-type = %q, want application/json-patch+json", gotCT)
+	}
+	if out.ID != "patch-1" {
+		t.Errorf("id = %q", out.ID)
+	}
+}
+
+func TestDelete_SendsDELETE(t *testing.T) {
+	var gotMethod string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	if err := c.Delete(context.Background(), "/things/1", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodDelete {
+		t.Errorf("method = %q, want DELETE", gotMethod)
+	}
+}
+
+func TestGetJSONVersion_PinsAPIVersion(t *testing.T) {
+	var gotMethod, gotVersion string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotVersion = r.URL.Query().Get("api-version")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	// Client default is 7.1, but this call pins a preview version.
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"), WithAPIVersion("7.1"))
+	var out map[string]any
+	if err := c.GetJSONVersion(context.Background(), "/x", nil, &out, "7.1-preview.2"); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodGet {
+		t.Errorf("method = %q, want GET", gotMethod)
+	}
+	if gotVersion != "7.1-preview.2" {
+		t.Errorf("api-version = %q, want 7.1-preview.2", gotVersion)
+	}
+}
+
+func TestPostJSONVersion_PinsAPIVersion(t *testing.T) {
+	var gotMethod, gotVersion, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotVersion = r.URL.Query().Get("api-version")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"id":"v-1"}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := c.PostJSONVersion(context.Background(), "/things", map[string]string{"name": "x"}, &out, "7.2-preview.1"); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPost {
+		t.Errorf("method = %q, want POST", gotMethod)
+	}
+	if gotVersion != "7.2-preview.1" {
+		t.Errorf("api-version = %q, want 7.2-preview.1", gotVersion)
+	}
+	if gotBody != `{"name":"x"}` {
+		t.Errorf("body = %q", gotBody)
+	}
+	if out.ID != "v-1" {
+		t.Errorf("id = %q", out.ID)
+	}
+}
+
+func TestPostJSONPatch_SendsJSONPatchContentType(t *testing.T) {
+	var gotMethod, gotCT, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotCT = r.Header.Get("Content-Type")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		_, _ = w.Write([]byte(`{"id":123}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	var out struct {
+		ID int `json:"id"`
+	}
+	patch := []map[string]string{{"op": "add", "path": "/fields/System.Title", "value": "x"}}
+	if err := c.PostJSONPatch(context.Background(), "/workitems/$Task", patch, &out); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPost {
+		t.Errorf("method = %q, want POST", gotMethod)
+	}
+	if gotCT != "application/json-patch+json" {
+		t.Errorf("content-type = %q, want application/json-patch+json", gotCT)
+	}
+	if gotBody != `[{"op":"add","path":"/fields/System.Title","value":"x"}]` {
+		t.Errorf("body = %q", gotBody)
+	}
+	if out.ID != 123 {
+		t.Errorf("id = %d", out.ID)
 	}
 }

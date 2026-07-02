@@ -101,3 +101,46 @@ func TestPullRequestStats_ListReposError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+// --- Handler-layer tests ---
+
+func TestHandler_pullRequestStats_ForwardsAllFieldsAndDecodes(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/handler-proj/_apis/git/repositories/handler-repo/pullrequests" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		q := r.URL.Query()
+		if q.Get("searchCriteria.status") != "completed" {
+			t.Errorf("status = %q, want completed", q.Get("searchCriteria.status"))
+		}
+		if q.Get("$top") != "1" {
+			t.Errorf("$top = %q, want 1 (maxPRs must be wired through)", q.Get("$top"))
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"pullRequestId":1,"status":"completed","createdBy":{"displayName":"Ada","uniqueName":"ada@x"}}]}`))
+	})
+	defer srv.Close()
+
+	in := PullRequestStatsInput{Project: "handler-proj", Repo: "handler-repo", Status: "completed", MaxPRs: 1}
+	_, out, err := svc.pullRequestStats(context.Background(), nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.Scope != "repo:handler-repo" || out.PRsScanned != 1 || out.ByStatus["completed"] != 1 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_pullRequestStats_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.pullRequestStats(context.Background(), nil, PullRequestStatsInput{Project: "handler-proj", Repo: "handler-repo"})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+	if out != nil {
+		t.Errorf("expected nil result on error, got %+v", out)
+	}
+}

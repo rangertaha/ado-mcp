@@ -781,3 +781,373 @@ func TestDeleteBehavior_PropagatesAPIError(t *testing.T) {
 		t.Errorf("StatusCode = %d", apiErr.StatusCode)
 	}
 }
+
+// --- Handler-layer tests ---
+//
+// These exercise the MCP tool handler functions in tools.go directly (input
+// struct -> service -> structured output), with a nil request, to catch bugs
+// where an input field is defined but never wired through to the service call.
+
+func TestHandler_list_WrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/_apis/work/processes" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":2,"value":[{"typeId":"p1","name":"Agile"},{"typeId":"p2","name":"Scrum"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.list(context.Background(), nil, ListInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 2 || len(out.Items) != 2 || out.Items[0].TypeID != "p1" || out.Items[1].Name != "Scrum" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_get_ReturnsPointer(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/_apis/work/processes/p1" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"typeId":"p1","name":"Agile","isDefault":true}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.get(context.Background(), nil, GetInput{ProcessTypeID: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.TypeID != "p1" || !out.IsDefault {
+		t.Errorf("get = %+v", out)
+	}
+}
+
+func TestHandler_get_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"process not found"}`, http.StatusNotFound)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.get(context.Background(), nil, GetInput{ProcessTypeID: "missing"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_listWorkItemTypes_ForwardsFieldsAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_apis/work/processes/p1/workitemtypes" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("$expand"); got != "states" {
+			t.Errorf("$expand = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"referenceName":"Bug","name":"Bug"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listWorkItemTypes(context.Background(), nil, ListWorkItemTypesInput{ProcessTypeID: "p1", Expand: "states"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ReferenceName != "Bug" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listFields_ForwardsFieldsAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_apis/work/processes/p1/workItemTypes/Bug/fields" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"referenceName":"System.Title","name":"Title","required":true}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listFields(context.Background(), nil, ListFieldsInput{ProcessTypeID: "p1", WitRefName: "Bug"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ReferenceName != "System.Title" || !out.Items[0].Required {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listStates_ForwardsFieldsAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_apis/work/processes/p1/workItemTypes/Bug/states" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"s1","name":"New","stateCategory":"Proposed","order":1}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listStates(context.Background(), nil, ListStatesInput{ProcessTypeID: "p1", WitRefName: "Bug"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != "s1" || out.Items[0].Order != 1 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_listBehaviors_ForwardsFieldsAndWrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_apis/work/processes/p1/behaviors" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"referenceName":"b1","name":"Feature"}]}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listBehaviors(context.Background(), nil, ListBehaviorsInput{ProcessTypeID: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ReferenceName != "b1" {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_create_ForwardsAllFields(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/work/processes" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"typeId":"p3","name":"MyProcess"}`))
+	})
+	defer srv.Close()
+
+	extra := map[string]any{"customTag": "abc"}
+	_, out, err := svc.create(context.Background(), nil, CreateInput{
+		Name:                "MyProcess",
+		Description:         "a custom process",
+		ParentProcessTypeID: "parent-1",
+		Extra:               extra,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.TypeID != "p3" {
+		t.Errorf("create = %+v", out)
+	}
+	if body["name"] != "MyProcess" || body["description"] != "a custom process" || body["parentProcessTypeId"] != "parent-1" || body["customTag"] != "abc" {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestHandler_create_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"invalid parent"}`, http.StatusBadRequest)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.create(context.Background(), nil, CreateInput{Name: "MyProcess", ParentProcessTypeID: "bogus"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_delete_ReturnsEmptyStructOnSuccess(t *testing.T) {
+	called := false
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		if r.Method != http.MethodDelete || r.URL.Path != "/_apis/work/processes/p1" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.delete(context.Background(), nil, DeleteInput{ProcessTypeID: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+	if !called {
+		t.Error("expected server to be called")
+	}
+}
+
+func TestHandler_delete_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"cannot delete default process"}`, http.StatusForbidden)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.delete(context.Background(), nil, DeleteInput{ProcessTypeID: "p1"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_addField_ForwardsAllFields(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/work/processes/p1/workItemTypes/Bug/fields" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"referenceName":"Custom.MyField","name":"My Field","required":true}`))
+	})
+	defer srv.Close()
+
+	extra := map[string]any{"readOnly": true}
+	_, out, err := svc.addField(context.Background(), nil, AddFieldInput{
+		ProcessID:    "p1",
+		WitRefName:   "Bug",
+		FieldRefName: "Custom.MyField",
+		Required:     true,
+		Extra:        extra,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ReferenceName != "Custom.MyField" || !out.Required {
+		t.Errorf("addField = %+v", out)
+	}
+	if body["referenceName"] != "Custom.MyField" || body["required"] != true || body["readOnly"] != true {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestHandler_addField_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"field already exists"}`, http.StatusConflict)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.addField(context.Background(), nil, AddFieldInput{ProcessID: "p1", WitRefName: "Bug", FieldRefName: "Custom.MyField"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_addWorkItemType_ForwardsAllFields(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/work/processes/p1/workItemTypes" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"referenceName":"Custom.Wit","name":"MyWit"}`))
+	})
+	defer srv.Close()
+
+	extra := map[string]any{"custom": "xyz"}
+	_, out, err := svc.addWorkItemType(context.Background(), nil, AddWorkItemTypeInput{
+		ProcessID:    "p1",
+		Name:         "MyWit",
+		Description:  "a description",
+		Color:        "ff0000",
+		Icon:         "icon-url",
+		InheritsFrom: "Custom.BaseWit",
+		Extra:        extra,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ReferenceName != "Custom.Wit" {
+		t.Errorf("addWorkItemType = %+v", out)
+	}
+	if body["name"] != "MyWit" || body["description"] != "a description" || body["color"] != "ff0000" ||
+		body["icon"] != "icon-url" || body["inheritsFrom"] != "Custom.BaseWit" || body["custom"] != "xyz" {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestHandler_addWorkItemType_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"invalid name"}`, http.StatusBadRequest)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.addWorkItemType(context.Background(), nil, AddWorkItemTypeInput{ProcessID: "p1"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_createBehavior_ForwardsAllFields(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/work/processes/p1/behaviors" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"referenceName":"Custom.Behavior","name":"MyBehavior"}`))
+	})
+	defer srv.Close()
+
+	extra := map[string]any{"rank": float64(3)}
+	_, out, err := svc.createBehavior(context.Background(), nil, CreateBehaviorInput{
+		ProcessID:    "p1",
+		Name:         "MyBehavior",
+		Color:        "00ff00",
+		InheritsFrom: "Custom.BaseBehavior",
+		Extra:        extra,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || out.ReferenceName != "Custom.Behavior" {
+		t.Errorf("createBehavior = %+v", out)
+	}
+	if body["color"] != "00ff00" || body["rank"] != float64(3) {
+		t.Errorf("body = %v", body)
+	}
+	inherits, ok := body["inherits"].(map[string]any)
+	if !ok || inherits["behaviorRefName"] != "Custom.BaseBehavior" {
+		t.Errorf("inherits = %v", body["inherits"])
+	}
+}
+
+func TestHandler_createBehavior_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"behavior exists"}`, http.StatusConflict)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.createBehavior(context.Background(), nil, CreateBehaviorInput{ProcessID: "p1", Name: "MyBehavior"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}
+
+func TestHandler_deleteBehavior_ReturnsEmptyStructOnSuccess(t *testing.T) {
+	called := false
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		if r.Method != http.MethodDelete || r.URL.Path != "/_apis/work/processes/p1/behaviors/Custom.Behavior" {
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.deleteBehavior(context.Background(), nil, DeleteBehaviorInput{ProcessID: "p1", BehaviorRefName: "Custom.Behavior"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+	if !called {
+		t.Error("expected server to be called")
+	}
+}
+
+func TestHandler_deleteBehavior_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"behavior in use"}`, http.StatusForbidden)
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.deleteBehavior(context.Background(), nil, DeleteBehaviorInput{ProcessID: "p1", BehaviorRefName: "Custom.Behavior"}); err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}

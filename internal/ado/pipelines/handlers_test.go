@@ -68,3 +68,61 @@ func TestHandler_runPipeline_PropagatesError(t *testing.T) {
 		t.Fatal("expected error to propagate from handler")
 	}
 }
+
+func TestHandler_listBuildTags_WrapsList(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`["a","b"]`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.listBuildTags(context.Background(), nil, BuildInput{Project: "p", BuildID: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 2 || len(out.Items) != 2 {
+		t.Errorf("ListResult = %+v", out)
+	}
+}
+
+func TestHandler_getDefinition_ReturnsRawMap(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":4,"name":"MyBuild-CI"}`))
+	})
+	defer srv.Close()
+
+	_, out, err := svc.getDefinition(context.Background(), nil, DefinitionInput{Project: "p", DefinitionID: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["id"].(float64) != 4 {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestHandler_deleteDefinition_ReturnsEmptyStructOnSuccess(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	_, out, err := svc.deleteDefinition(context.Background(), nil, DefinitionInput{Project: "p", DefinitionID: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Error("expected non-nil empty struct")
+	}
+}
+
+func TestHandler_deleteDefinition_PropagatesError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"not found"}`))
+	})
+	defer srv.Close()
+
+	_, _, err := svc.deleteDefinition(context.Background(), nil, DefinitionInput{Project: "p", DefinitionID: 4})
+	if err == nil {
+		t.Fatal("expected error to propagate from handler")
+	}
+}

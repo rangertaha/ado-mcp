@@ -137,3 +137,128 @@ func TestBuildStats_HonorsMaxBuildsCap(t *testing.T) {
 		t.Errorf("$top sequence = %v, want a single clamped page of 10", tops)
 	}
 }
+
+// newTestService is shared by the *_test.go files in this package.
+func newTestService(t *testing.T, h http.HandlerFunc) (*service, *httptest.Server) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	c, err := client.New(srv.URL, client.NewPATAuthorizer("t"), client.WithAPIVersion("7.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &service{c: &ado.Clients{Org: c}}, srv
+}
+
+// RepoStats must page the single repository's commits and aggregate them.
+func TestRepoStats_ScansSingleRepoAndAggregates(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proj/_apis/git/repositories/repo1/commits" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"count":2,"value":[
+			{"commitId":"a","author":{"name":"Ada","email":"ada@x","date":"2026-01-01"}},
+			{"commitId":"b","author":{"name":"Ada","email":"ada@x","date":"2026-01-02"}}
+		]}`))
+	})
+	defer srv.Close()
+
+	st, err := svc.RepoStats(context.Background(), "proj", "repo1", "", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Scope != "repo:repo1" || st.Repositories != 1 || st.CommitsScanned != 2 {
+		t.Errorf("got %+v", st)
+	}
+	if len(st.Contributors) != 1 || st.Contributors[0].Commits != 2 {
+		t.Errorf("contributors = %+v", st.Contributors)
+	}
+}
+
+func TestRepoStats_Error(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	if _, err := svc.RepoStats(context.Background(), "proj", "repo1", "", "", 0); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+// ProjectStats must aggregate across every repository in the project and
+// count (rather than abort on) a repository whose commits can't be read.
+func TestProjectStats_AggregatesAcrossReposAndSkipsFailures(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/proj/_apis/git/repositories":
+			_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"r1","name":"Repo1"},{"id":"r2","name":"Repo2"}]}`))
+		case r.URL.Path == "/proj/_apis/git/repositories/r1/commits":
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"commitId":"a","author":{"name":"Ada","email":"ada@x"}}]}`))
+		case r.URL.Path == "/proj/_apis/git/repositories/r2/commits":
+			http.Error(w, `{"message":"disabled repo"}`, http.StatusNotFound)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	defer srv.Close()
+
+	st, err := svc.ProjectStats(context.Background(), "proj", "", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Scope != "project:proj" || st.Repositories != 2 || st.SkippedRepos != 1 {
+		t.Errorf("got %+v", st)
+	}
+	if st.CommitsScanned != 1 {
+		t.Errorf("CommitsScanned = %d, want 1", st.CommitsScanned)
+	}
+}
+
+func TestProjectStats_ListReposError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	if _, err := svc.ProjectStats(context.Background(), "proj", "", "", 0); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+// OrgStats must aggregate across every project and every repository within it.
+func TestOrgStats_AggregatesAcrossProjectsAndRepos(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/_apis/projects":
+			_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"p1","name":"P1"},{"id":"p2","name":"P2"}]}`))
+		case r.URL.Path == "/p1/_apis/git/repositories":
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"id":"r1","name":"Repo1"}]}`))
+		case r.URL.Path == "/p1/_apis/git/repositories/r1/commits":
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"commitId":"a","author":{"name":"Ada","email":"ada@x"}}]}`))
+		case r.URL.Path == "/p2/_apis/git/repositories":
+			http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	defer srv.Close()
+
+	st, err := svc.OrgStats(context.Background(), "", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Scope != "org" || st.Repositories != 1 || st.CommitsScanned != 1 {
+		t.Errorf("got %+v", st)
+	}
+}
+
+func TestOrgStats_ListProjectsError(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	})
+	defer srv.Close()
+
+	if _, err := svc.OrgStats(context.Background(), "", "", 0); err == nil {
+		t.Fatal("expected error")
+	}
+}

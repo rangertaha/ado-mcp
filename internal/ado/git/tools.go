@@ -214,7 +214,7 @@ type CreateCommitStatusInput struct {
 type CreateBranchInput struct {
 	Project string `json:"project" jsonschema:"project name or ID"`
 	Repo    string `json:"repo" jsonschema:"repository name or ID"`
-	Branch  string `json:"branch" jsonschema:"new branch name, e.g. feature/x (without refs/heads/)"`
+	Branch  string `json:"branch" jsonschema:"new branch name, e.g. feature/x or refs/heads/feature/x"`
 	SHA     string `json:"sha" jsonschema:"commit SHA the new branch should point at"`
 }
 

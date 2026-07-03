@@ -386,6 +386,12 @@ func noteDeleteCommand() *cli.Command {
 // openStore resolves the local data directory and opens the notes store.
 // It does not require Azure DevOps credentials.
 func openStore() (*notes.Store, func(), error) {
+	// Load .env (if present) so ADO_MCP_HOME set only there (not exported to
+	// the shell) is honored, matching runMCP/testCommand and keeping `ado
+	// note` pointed at the same data directory as `ado mcp`.
+	if err := config.LoadEnvFile(config.EnvFile); err != nil {
+		log.Printf("ado: reading %s: %v", config.EnvFile, err)
+	}
 	_, data, err := config.Dirs()
 	if err != nil {
 		return nil, nil, err

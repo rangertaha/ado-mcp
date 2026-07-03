@@ -74,6 +74,41 @@ func TestPushFile_ResolvesBranchAndPushes(t *testing.T) {
 	}
 }
 
+// A caller may pass a fully-qualified ref (e.g. "refs/heads/main", as
+// returned by Repository.DefaultBranch or a pull request's ref names)
+// instead of a bare branch name. PushFile must resolve and push to the same
+// branch either way, not silently create a bogus "refs/heads/refs/heads/main".
+func TestPushFile_AcceptsFullyQualifiedRef(t *testing.T) {
+	var pushBody map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/proj/_apis/git/repositories/repo/refs":
+			if r.URL.Query().Get("filter") != "heads/main" {
+				t.Errorf("ref filter = %q, want heads/main", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"name":"refs/heads/main","objectId":"abc123"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/proj/_apis/git/repositories/repo/pushes":
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &pushBody)
+			_, _ = w.Write([]byte(`{"pushId":7}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	defer srv.Close()
+
+	if _, err := svc.PushFile(context.Background(), "proj", "repo", "refs/heads/main", "/a.txt", "hello", "msg", "add"); err != nil {
+		t.Fatal(err)
+	}
+	ru := pushBody["refUpdates"].([]any)[0].(map[string]any)
+	if ru["name"] != "refs/heads/main" {
+		t.Errorf("refUpdate name = %v, want refs/heads/main (not a double-nested ref)", ru["name"])
+	}
+	if ru["oldObjectId"] != "abc123" {
+		t.Errorf("oldObjectId = %v, want abc123 (branch should resolve as existing)", ru["oldObjectId"])
+	}
+}
+
 // When the branch does not exist, PushFile uses the zero SHA to create it.
 func TestPushFile_NewBranchUsesZeroSHA(t *testing.T) {
 	var pushBody map[string]any

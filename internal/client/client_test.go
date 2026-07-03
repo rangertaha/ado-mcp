@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -217,6 +218,62 @@ func TestDo_WriteInvalidatesCache(t *testing.T) {
 	_ = c.GetJSON(context.Background(), "/x", nil, &out)
 	if gets != 2 {
 		t.Errorf("expected a write to invalidate the cache, got %d GET network calls", gets)
+	}
+}
+
+// TestDo_ConcurrentWriteDuringInFlightGETDoesNotResurrectStaleCache guards
+// against a race where a write completing (and clearing the cache) while an
+// earlier, slower GET for the same key is still in flight could have that
+// GET's now-stale response stored into the cache afterward, undoing the
+// invalidation for the rest of the TTL.
+func TestDo_ConcurrentWriteDuringInFlightGETDoesNotResurrectStaleCache(t *testing.T) {
+	entered := make(chan struct{})
+	unblock := make(chan struct{})
+	var getCount int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			if atomic.AddInt32(&getCount, 1) == 1 {
+				close(entered)
+				<-unblock
+				_, _ = w.Write([]byte(`{"n":"stale"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"n":"fresh"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"), WithCacheTTL(time.Minute))
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var out map[string]any
+		_ = c.GetJSON(context.Background(), "/x", nil, &out)
+	}()
+
+	<-entered // the slow GET has reached the handler and is now blocked
+
+	var wout map[string]any
+	if err := c.PostJSON(context.Background(), "/x", nil, map[string]string{}, &wout); err != nil {
+		t.Fatal(err)
+	}
+
+	close(unblock) // let the slow GET's (now-stale) response proceed
+	<-done
+
+	var out2 map[string]any
+	if err := c.GetJSON(context.Background(), "/x", nil, &out2); err != nil {
+		t.Fatal(err)
+	}
+	if out2["n"] != "fresh" {
+		t.Errorf("got %v after a write raced an in-flight GET; want a fresh network fetch, not a resurrected stale cached value", out2)
+	}
+	if atomic.LoadInt32(&getCount) != 2 {
+		t.Errorf("expected 2 network GETs (the stale in-flight response must not have repopulated the cache), got %d", getCount)
 	}
 }
 

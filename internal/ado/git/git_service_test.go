@@ -171,6 +171,25 @@ func TestCreateBranch_PostsZeroOldObjectIDAndSHA(t *testing.T) {
 	}
 }
 
+// A fully-qualified ref (e.g. "refs/heads/feature") must produce the same
+// request as the bare branch name, not a double-nested "refs/heads/refs/heads/feature".
+func TestCreateBranch_AcceptsFullyQualifiedRef(t *testing.T) {
+	var body []map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"name":"refs/heads/feature","success":true,"newObjectId":"sha1"}]}`))
+	})
+	defer srv.Close()
+
+	if _, err := svc.CreateBranch(context.Background(), "proj", "repo", "refs/heads/feature", "sha1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != 1 || body[0]["name"] != "refs/heads/feature" {
+		t.Errorf("body = %v, want a single refs/heads/feature entry (not double-nested)", body)
+	}
+}
+
 func TestCreateBranch_NoResultsIsError(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))

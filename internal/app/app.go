@@ -68,16 +68,19 @@ func Assemble(cfg *config.Config, version string) (*server.Server, func(), error
 		}
 	}
 
-	// 7pace is registered only when configured and enabled. The client is
-	// also handed to the notes toolset (nil when not configured) so notes
-	// can optionally sync with 7pace.
+	// The 7pace client is built whenever 7pace is configured, independent of
+	// the "sevenpace" toolset filter, since notes also optionally uses it
+	// (nil when not configured). The sevenpace_* tools themselves are
+	// registered only when the sevenpace toolset is also enabled.
 	var sp *sevenpace.Client
-	if cfg.SevenPaceEnabled() && cfg.ToolsetEnabled(sevenpace.Name) {
+	if cfg.SevenPaceEnabled() {
 		sp, err = sevenpace.NewClient(cfg.SevenPaceBaseURL(), cfg.SevenPaceRestBaseURL(), cfg.SevenPaceToken, client.WithCacheTTL(cfg.CacheTTL))
 		if err != nil {
 			return nil, nil, err
 		}
-		sevenpace.Register(srv, sp)
+		if cfg.ToolsetEnabled(sevenpace.Name) {
+			sevenpace.Register(srv, sp)
+		}
 	}
 
 	// Diagnostics go to stderr; stdout is reserved for the MCP protocol.

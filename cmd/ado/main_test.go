@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -202,6 +203,35 @@ func TestOpenStore(t *testing.T) {
 	defer closeStore()
 	if store == nil {
 		t.Fatal("expected a non-nil store")
+	}
+}
+
+// openStore must load .env the same way runMCP/testCommand do, so `ado note`
+// shares the same data directory as `ado mcp` when ADO_MCP_HOME is set only
+// in a .env file (per the documented local-development workflow) rather than
+// exported into the shell — otherwise the CLI and the MCP server silently
+// split their notes across two different SQLite files.
+func TestOpenStore_LoadsADOMCPHomeFromDotEnv(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", "") // not set in the shell; must come from .env
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	envHome := filepath.Join(cwd, "custom-home")
+	if err := os.WriteFile(".env", []byte("ADO_MCP_HOME="+envHome+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, closeStore, err := openStore()
+	if err != nil {
+		t.Fatalf("openStore: %v", err)
+	}
+	defer closeStore()
+	if store == nil {
+		t.Fatal("expected a non-nil store")
+	}
+
+	if _, err := os.Stat(filepath.Join(envHome, "data", "ado-mcp.db")); err != nil {
+		t.Errorf("expected the notes db under %s (from .env ADO_MCP_HOME), got: %v", envHome, err)
 	}
 }
 

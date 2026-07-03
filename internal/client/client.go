@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -69,6 +70,14 @@ type Client struct {
 	// succeeds, so a read that follows a write never observes stale data
 	// older than the write itself.
 	respCache sync.Map // string -> cacheEntry
+
+	// respCacheGen increments every time respCache is cleared by a
+	// successful write. A GET only stores its result into respCache if the
+	// generation is unchanged since the GET started, so a write that
+	// completes while a slower, earlier GET is still in flight can't have
+	// its invalidation undone by that GET re-populating the cache with data
+	// fetched before the write.
+	respCacheGen atomic.Int64
 }
 
 // Option configures a Client.
@@ -255,12 +264,23 @@ func (c *Client) do(ctx context.Context, req Request) (*Response, []byte, *http.
 			c.respCache.Delete(key)
 		}
 	}
+	startGen := c.respCacheGen.Load()
 
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
 		return nil, nil, httpReq, fmt.Errorf("%s %s: %w", req.Method, httpReq.URL.Path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	success := resp.StatusCode >= 200 && resp.StatusCode < 300
+
+	// Invalidate on the status line alone, before attempting to read the
+	// body: a write the server already accepted must clear stale cached
+	// reads even if the body itself is then truncated or unreadable.
+	if c.cacheTTL > 0 && req.Method != http.MethodGet && success {
+		c.respCacheGen.Add(1)
+		c.respCache.Clear()
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -272,12 +292,12 @@ func (c *Client) do(ctx context.Context, req Request) (*Response, []byte, *http.
 		ContinuationToken: resp.Header.Get("x-ms-continuationtoken"),
 	}
 
-	success := out.StatusCode >= 200 && out.StatusCode < 300
-	switch {
-	case cacheable && success:
+	// Only cache if no write invalidated the cache while this GET was in
+	// flight; otherwise a slower, earlier GET could resurrect a response
+	// fetched before a concurrent write, masking that write from subsequent
+	// reads for the rest of the TTL.
+	if cacheable && success && c.respCacheGen.Load() == startGen {
 		c.respCache.Store(key, cacheEntry{resp: out, body: body, expires: time.Now().Add(c.cacheTTL)})
-	case c.cacheTTL > 0 && req.Method != http.MethodGet && success:
-		c.respCache.Clear()
 	}
 
 	return out, body, httpReq, nil

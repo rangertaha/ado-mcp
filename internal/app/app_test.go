@@ -3,8 +3,11 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rangertaha/ado-mcp/internal/config"
 )
@@ -62,6 +65,71 @@ func TestToolsets_NoDuplicateNames(t *testing.T) {
 			t.Errorf("duplicate toolset name: %q", t2.Name)
 		}
 		seen[t2.Name] = true
+	}
+}
+
+// registeredToolNames connects to srv over an in-memory transport and returns
+// the set of tool names it actually exposes.
+func registeredToolNames(t *testing.T, srv interface {
+	Connect(ctx context.Context, transport mcp.Transport) (*mcp.ServerSession, error)
+}) map[string]bool {
+	t.Helper()
+	ctx := context.Background()
+	ct, st := mcp.NewInMemoryTransports()
+
+	serverSession, err := srv.Connect(ctx, st)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = serverSession.Close() }()
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "v0"}, nil)
+	clientSession, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client Connect: %v", err)
+	}
+	defer func() { _ = clientSession.Close() }()
+
+	tools, err := clientSession.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	names := make(map[string]bool, len(tools.Tools))
+	for _, tl := range tools.Tools {
+		names[tl.Name] = true
+	}
+	return names
+}
+
+// TestAssemble_NotesSevenPaceSyncIndependentOfSevenPaceToolsetFilter guards
+// against a regression where the notes<->7pace sync tools were only wired up
+// when the separate "sevenpace" toolset was also enabled via ADO_TOOLSETS,
+// contradicting the documented "only registered when 7pace is configured"
+// behavior: a user running with ADO_TOOLSETS=notes (deliberately excluding
+// the raw sevenpace_* tools) but valid 7pace credentials should still get
+// notes_push_sevenpace/notes_pull_sevenpace, while sevenpace_* itself stays
+// hidden.
+func TestAssemble_NotesSevenPaceSyncIndependentOfSevenPaceToolsetFilter(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.SevenPaceOrg = "testorg"
+	cfg.SevenPaceToken = "faketoken"
+	cfg.Toolsets = []string{"notes"} // deliberately excludes "sevenpace"
+
+	srv, cleanup, err := Assemble(cfg, "test-version")
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	defer cleanup()
+
+	names := registeredToolNames(t, srv)
+	if !names["notes_push_sevenpace"] {
+		t.Error("expected notes_push_sevenpace to be registered when 7pace is configured, regardless of the sevenpace toolset filter")
+	}
+	if !names["notes_pull_sevenpace"] {
+		t.Error("expected notes_pull_sevenpace to be registered when 7pace is configured, regardless of the sevenpace toolset filter")
+	}
+	if names["sevenpace_list_worklogs"] {
+		t.Error("expected sevenpace_list_worklogs NOT to be registered since the sevenpace toolset is filtered out")
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
 	"github.com/rangertaha/ado-mcp/internal/client"
@@ -147,8 +148,18 @@ func (s *service) CreateCommitStatus(ctx context.Context, project, repo, commitI
 	return &st, nil
 }
 
+// shortBranchName strips a leading "refs/heads/" so branch names are handled
+// consistently whether a caller passes "main" or "refs/heads/main" (the form
+// returned by, e.g., Repository.DefaultBranch or a pull request's ref names).
+// Without this, code that unconditionally prepends "refs/heads/" would build
+// a bogus double-nested ref name for the latter form.
+func shortBranchName(branch string) string {
+	return strings.TrimPrefix(branch, "refs/heads/")
+}
+
 // CreateBranch creates a new branch pointing at the given commit SHA.
 func (s *service) CreateBranch(ctx context.Context, project, repo, branch, sha string) (*UpdateRefResult, error) {
+	branch = shortBranchName(branch)
 	body := []map[string]any{{
 		"name":        "refs/heads/" + branch,
 		"oldObjectId": "0000000000000000000000000000000000000000",
@@ -406,6 +417,7 @@ type Push struct {
 // as the oldObjectId when pushing. Returns the zero SHA when the branch does not
 // yet exist (so a push can create it).
 func (s *service) branchHeadObjectID(ctx context.Context, project, repo, branch string) (string, error) {
+	branch = shortBranchName(branch)
 	refs, err := s.ListRefs(ctx, project, repo, "heads/"+branch, false, false, false)
 	if err != nil {
 		return "", err
@@ -601,6 +613,7 @@ func (s *service) GetImportRequest(ctx context.Context, project, repo string, im
 // one push. It resolves the branch tip automatically for the required
 // oldObjectId. changeType must be "add", "edit", or "delete".
 func (s *service) PushFile(ctx context.Context, project, repo, branch, path, content, message, changeType string) (*Push, error) {
+	branch = shortBranchName(branch)
 	if changeType == "" {
 		changeType = "add"
 	}

@@ -34,7 +34,7 @@ All 274 tools:
 - `wit_get_work_item`: Get a single work item by ID, including its fields.
 - `wit_get_work_items`: Get multiple work items by ID in one request. Optionally restrict to specific fields.
 - `wit_list_classification_nodes`: List the classification node tree for a project. structureGroup is "areas" or "iterations". Optionally expand to a given depth.
-- `wit_list_comments`: List the comments on a work item.
+- `wit_list_comments`: List the comments on a work item. Returns a continuationToken to fetch the next page when more comments exist.
 - `wit_list_deleted_work_items`: List the work items in a project's recycle bin.
 - `wit_list_fields`: List the work item field definitions in the organization.
 - `wit_list_queries`: List the saved queries and query folders in a project. Optionally expand to a given depth.
@@ -69,7 +69,7 @@ All 274 tools:
 - `git_list_pr_threads`: List the comment threads on a pull request.
 - `git_list_pull_requests`: List pull requests in a repository, filtered by status (active, completed, abandoned, all), and optionally by creator or reviewer identity ID.
 - `git_list_pushes`: List the push history for a repository, optionally paged with top/skip and filtered to a pusher's identity ID.
-- `git_list_refs`: List refs in a repository. Use filter "heads/" for branches or "tags/" for tags. Optionally include commit statuses (and limit to the latest per pipeline) or peel annotated tags to their target commit.
+- `git_list_refs`: List refs in a repository. Use filter "heads/" for branches or "tags/" for tags. Optionally include commit statuses (and limit to the latest per pipeline) or peel annotated tags to their target commit. Returns a continuationToken to fetch the next page when more refs exist.
 - `git_list_repositories`: List the Git repositories in a project.
 - `git_push_file` **[write]**: Add, edit, or delete a single file on a branch in one commit (push). changeType is add, edit, or delete; the branch tip is resolved automatically.
 - `git_remove_pr_reviewer` **[write]**: Remove a reviewer from a pull request.
@@ -88,12 +88,12 @@ All 274 tools:
 - `pipelines_get_build_timeline`: Get the execution timeline of a build.
 - `pipelines_get_definition`: Get a single build definition by ID, as a raw object (definitions have a large, variable schema).
 - `pipelines_get_run`: Get a single pipeline run by ID.
-- `pipelines_list`: List the pipelines in a project.
+- `pipelines_list`: List the pipelines in a project. Returns a continuationToken to fetch the next page when more pipelines exist.
 - `pipelines_list_artifacts`: List the artifacts produced by a build.
 - `pipelines_list_build_logs`: List the logs produced by a build.
 - `pipelines_list_build_tags`: List the tags on a build.
-- `pipelines_list_builds`: List builds in a project, optionally filtered by build definition, requester identity, time range, status, result, reason, branch, or query order.
-- `pipelines_list_definitions`: List the build definitions in a project, optionally filtered by name (supports wildcards) or folder path.
+- `pipelines_list_builds`: List builds in a project, optionally filtered by build definition, requester identity, time range, status, result, reason, branch, or query order. Returns a continuationToken to fetch the next page when more builds exist.
+- `pipelines_list_definitions`: List the build definitions in a project, optionally filtered by name (supports wildcards) or folder path. Returns a continuationToken to fetch the next page when more definitions exist.
 - `pipelines_list_runs`: List the runs of a pipeline.
 - `pipelines_remove_build_tag` **[write]**: Remove a tag from a build.
 - `pipelines_run` **[write]**: Queue a new run of a pipeline, optionally on a specific branch.
@@ -107,10 +107,10 @@ All 274 tools:
 - `release_get_definition`: Get a single release definition by ID.
 - `release_get_release`: Get a single release by ID.
 - `release_list_approvals`: List release approvals in a project, optionally filtered by status or assignee.
-- `release_list_definitions`: List the release definitions in a project.
-- `release_list_deployments`: List deployments in a project, optionally filtered by release definition, creator, started-time range, deployment status, operation status, or source branch.
+- `release_list_definitions`: List the release definitions in a project. Returns a continuationToken to fetch the next page when more definitions exist.
+- `release_list_deployments`: List deployments in a project, optionally filtered by release definition, creator, started-time range, deployment status, operation status, or source branch. Returns a continuationToken to fetch the next page when more deployments exist.
 - `release_list_manual_interventions`: List the manual interventions for a release.
-- `release_list_releases`: List releases in a project, optionally filtered by release definition, creator, created-time range, status, environment status, source branch, search text, tag, or query order.
+- `release_list_releases`: List releases in a project, optionally filtered by release definition, creator, created-time range, status, environment status, source branch, search text, tag, or query order. Returns a continuationToken to fetch the next page when more releases exist.
 - `release_update_approval` **[write]**: Approve or reject a release approval.
 - `release_update_definition` **[write]**: Update an existing release definition. Azure DevOps updates release definitions via PUT to the definitions collection, not a per-ID route: the body must be the full definition object, including its current id and revision. GET the definition first (release_get_definition), modify the returned object, and pass it back whole.
 - `release_update_manual_intervention` **[write]**: Approve or reject a manual intervention in a release.
@@ -124,13 +124,13 @@ All 274 tools:
 - `test_get_configuration`: Get a single test configuration by ID.
 - `test_get_plan`: Get a single test plan by ID.
 - `test_get_run`: Get a single test run by ID.
-- `test_list_cases`: List the test cases in a test suite.
-- `test_list_configurations`: List the test configurations in a project.
+- `test_list_cases`: List the test cases in a test suite. Returns a continuationToken to fetch the next page when more test cases exist.
+- `test_list_configurations`: List the test configurations in a project. Returns a continuationToken to fetch the next page when more configurations exist.
 - `test_list_plans`: List the test plans in a project.
 - `test_list_points`: List the test points (one per test case + configuration combination) in a suite.
 - `test_list_results`: List the results for a test run, with paging via top/skip and optional details to include (e.g. Iterations, WorkItems).
-- `test_list_runs`: List the test runs in a project, optionally restricted to a test plan and filtered by automated status.
-- `test_list_suites`: List the test suites in a test plan.
+- `test_list_runs`: List the test runs in a project, optionally restricted to a test plan and filtered by automated status, with paging via top/skip (the API caps at 100 results per call).
+- `test_list_suites`: List the test suites in a test plan. Returns a continuationToken to fetch the next page when more suites exist.
 - `test_remove_suite_cases` **[write]**: Remove test cases from a test suite.
 - `test_update_configuration` **[write]**: Update a test configuration.
 - `test_update_points` **[write]**: Update the outcome of one or more test points (e.g. mark as Passed, Failed, Blocked).
@@ -212,8 +212,8 @@ All 274 tools:
 - `dtask_get_variable_group`: Get a single variable group by its ID.
 - `dtask_list_agent_pools`: List the organization-level agent pools, optionally filtered by pool name and/or pool type (e.g. "automation" or "deployment").
 - `dtask_list_deployment_group_targets`: List the target machines registered in a deployment group.
-- `dtask_list_deployment_groups`: List the deployment groups within a project, optionally filtered by name.
-- `dtask_list_environments`: List the deployment environments within a project.
+- `dtask_list_deployment_groups`: List the deployment groups within a project, optionally filtered by name. Returns a continuationToken to fetch the next page when more deployment groups exist.
+- `dtask_list_environments`: List the deployment environments within a project. Returns a continuationToken to fetch the next page when more environments exist.
 - `dtask_list_secure_files`: List the secure files within a project, optionally filtered by a name pattern (supports wildcards).
 - `dtask_list_variable_groups`: List the variable groups within a project, optionally filtered by group name and/or action filter (e.g. "manage").
 
@@ -229,7 +229,7 @@ All 274 tools:
 - `policy_create_configuration` **[write]**: Create a new policy configuration within a project.
 - `policy_delete_configuration` **[write]**: Delete a policy configuration from a project.
 - `policy_get_configuration`: Get a single policy configuration by its ID.
-- `policy_list_configurations`: List the policy configurations for a project, optionally filtered by policy type.
+- `policy_list_configurations`: List the policy configurations for a project, optionally filtered by policy type. Returns a continuationToken to fetch the next page when more configurations exist.
 - `policy_list_evaluations`: List the policy evaluation results (pass/fail status of each required policy) for a pull request.
 - `policy_list_types`: List the policy types available within a project.
 - `policy_update_configuration` **[write]**: Update an existing policy configuration within a project from a raw body (isEnabled, isBlocking, type, settings, etc.).

@@ -203,6 +203,9 @@ func TestCreateBranch_NoResultsIsError(t *testing.T) {
 
 // --- ListRefs ---
 
+// ListRefs's continuation token is returned via the X-MS-ContinuationToken
+// response header, not the body, confirmed against Microsoft's REST API
+// docs, which also document $top and continuationToken as real query params.
 func TestListRefs_ForwardsAllFiltersWhenSet(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/git/repositories/repo/refs" {
@@ -221,23 +224,33 @@ func TestListRefs_ForwardsAllFiltersWhenSet(t *testing.T) {
 		if q.Get("peelTags") != "true" {
 			t.Errorf("peelTags = %q", q.Get("peelTags"))
 		}
+		if q.Get("$top") != "50" {
+			t.Errorf("$top = %q", q.Get("$top"))
+		}
+		if q.Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", q.Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"name":"refs/heads/main","objectId":"abc"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListRefs(context.Background(), "proj", "repo", "heads/", true, true, true)
+	out, token, err := svc.ListRefs(context.Background(), "proj", "repo", "heads/", true, true, true, 50, "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].Name != "refs/heads/main" {
 		t.Errorf("got %+v", out)
 	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
 }
 
 func TestListRefs_OmitsUnsetFilters(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		for _, k := range []string{"filter", "includeStatuses", "latestStatusesOnly", "peelTags"} {
+		for _, k := range []string{"filter", "includeStatuses", "latestStatusesOnly", "peelTags", "$top", "continuationToken"} {
 			if _, ok := q[k]; ok {
 				t.Errorf("unexpected query param %q present: %q", k, r.URL.RawQuery)
 			}
@@ -246,7 +259,7 @@ func TestListRefs_OmitsUnsetFilters(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListRefs(context.Background(), "proj", "repo", "", false, false, false); err != nil {
+	if _, _, err := svc.ListRefs(context.Background(), "proj", "repo", "", false, false, false, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 }

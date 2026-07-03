@@ -44,16 +44,23 @@ func TestListReleases_ForwardsFilters(t *testing.T) {
 		if q.Get("searchText") != "hotfix" || q.Get("tagFilter") != "prod" || q.Get("queryOrder") != "descending" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		if q.Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":11,"name":"Release-11","status":"active"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListReleases(context.Background(), "proj", 9, 3, "user-1", "2024-01-01", "2024-02-01", "active", 4, "refs/heads/main", "hotfix", "prod", "descending")
+	out, token, err := svc.ListReleases(context.Background(), "proj", 9, 3, "user-1", "2024-01-01", "2024-02-01", "active", 4, "refs/heads/main", "hotfix", "prod", "descending", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 11 || out[0].Status != "active" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -112,7 +119,7 @@ func TestListReleases_OmitsFiltersWhenUnset(t *testing.T) {
 		for _, key := range []string{
 			"definitionId", "$top", "createdBy", "minCreatedTime", "maxCreatedTime",
 			"statusFilter", "environmentStatusFilter", "sourceBranchFilter",
-			"searchText", "tagFilter", "queryOrder",
+			"searchText", "tagFilter", "queryOrder", "continuationToken",
 		} {
 			if q.Get(key) != "" {
 				t.Errorf("expected %q to be absent, query = %q", key, r.URL.RawQuery)
@@ -122,7 +129,7 @@ func TestListReleases_OmitsFiltersWhenUnset(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListReleases(context.Background(), "proj", 0, 0, "", "", "", "", 0, "", "", "", ""); err != nil {
+	if _, _, err := svc.ListReleases(context.Background(), "proj", 0, 0, "", "", "", "", 0, "", "", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -134,7 +141,7 @@ func TestListReleases_PropagatesError(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListReleases(context.Background(), "proj", 0, 0, "", "", "", "", 0, "", "", "", ""); err == nil {
+	if _, _, err := svc.ListReleases(context.Background(), "proj", 0, 0, "", "", "", "", 0, "", "", "", "", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -144,16 +151,23 @@ func TestListDefinitions(t *testing.T) {
 		if r.URL.Path != "/proj/_apis/release/definitions" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
+		if r.URL.Query().Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q", r.URL.Query().Get("continuationToken"))
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"name":"Prod-Release"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListDefinitions(context.Background(), "proj")
+	out, token, err := svc.ListDefinitions(context.Background(), "proj", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 1 || out[0].Name != "Prod-Release" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -190,16 +204,23 @@ func TestListDeployments_ForwardsFilters(t *testing.T) {
 		if q.Get("deploymentStatus") != "succeeded" || q.Get("operationStatus") != "queued" || q.Get("sourceBranch") != "refs/heads/main" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		if q.Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":33,"deploymentStatus":"succeeded"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListDeployments(context.Background(), "proj", 9, 5, "user-1", "2024-01-01", "2024-02-01", "succeeded", "queued", "refs/heads/main")
+	out, token, err := svc.ListDeployments(context.Background(), "proj", 9, 5, "user-1", "2024-01-01", "2024-02-01", "succeeded", "queued", "refs/heads/main", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 33 {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -208,7 +229,7 @@ func TestListDeployments_OmitsFiltersWhenUnset(t *testing.T) {
 		q := r.URL.Query()
 		for _, key := range []string{
 			"definitionId", "$top", "createdBy", "minStartedTime", "maxStartedTime",
-			"deploymentStatus", "operationStatus", "sourceBranch",
+			"deploymentStatus", "operationStatus", "sourceBranch", "continuationToken",
 		} {
 			if q.Get(key) != "" {
 				t.Errorf("expected %q to be absent, query = %q", key, r.URL.RawQuery)
@@ -218,7 +239,7 @@ func TestListDeployments_OmitsFiltersWhenUnset(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListDeployments(context.Background(), "proj", 0, 0, "", "", "", "", "", ""); err != nil {
+	if _, _, err := svc.ListDeployments(context.Background(), "proj", 0, 0, "", "", "", "", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -230,7 +251,7 @@ func TestListDeployments_PropagatesError(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListDeployments(context.Background(), "proj", 0, 0, "", "", "", "", "", ""); err == nil {
+	if _, _, err := svc.ListDeployments(context.Background(), "proj", 0, 0, "", "", "", "", "", "", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }

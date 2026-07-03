@@ -65,17 +65,27 @@ type PolicyEvaluationRecord struct {
 // /_apis/git/policy/configurations endpoint, not implemented here);
 // removed rather than left as dead, silently-ignored params (confirmed
 // live: both had zero effect on the returned results).
-func (s *service) ListConfigurations(ctx context.Context, project, policyType string) ([]PolicyConfiguration, error) {
+// ListConfigurations lists a page of the policy configurations in a project,
+// optionally filtered by policy type, plus the continuation token to fetch
+// the next page (empty when there is none). Azure DevOps returns that
+// next-page token on the X-MS-ContinuationToken response header, not the
+// body, so this uses Do directly (the GetJSON helpers discard headers) --
+// confirmed against Microsoft's REST API docs.
+func (s *service) ListConfigurations(ctx context.Context, project, policyType, continuationToken string) ([]PolicyConfiguration, string, error) {
 	q := url.Values{}
 	if policyType != "" {
 		q.Set("policyType", policyType)
 	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[PolicyConfiguration]
 	path := fmt.Sprintf("/%s/_apis/policy/configurations", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetConfiguration returns a single policy configuration by its ID.

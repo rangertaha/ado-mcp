@@ -18,7 +18,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "policy_list_configurations",
 		Title:       "List policy configurations",
-		Description: "List the policy configurations for a project, optionally filtered by policy type.",
+		Description: "List the policy configurations for a project, optionally filtered by policy type. Returns a continuationToken to fetch the next page when more configurations exist.",
 	}, svc.listConfigurations)
 
 	server.Register(s, server.ToolDef{
@@ -66,13 +66,14 @@ func Register(s *server.Server, c *ado.Clients) {
 
 // ListConfigurationsInput selects the project whose policy configurations are listed.
 type ListConfigurationsInput struct {
-	Project    string `json:"project" jsonschema:"project name or ID"`
-	PolicyType string `json:"policyType,omitempty" jsonschema:"restrict to policies of this policy type ID (optional)"`
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	PolicyType        string `json:"policyType,omitempty" jsonschema:"restrict to policies of this policy type ID (optional)"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"token from a previous call's response, to fetch the next page (optional)"`
 }
 
-func (s *service) listConfigurations(ctx context.Context, _ *mcp.CallToolRequest, in ListConfigurationsInput) (*mcp.CallToolResult, server.ListResult[PolicyConfiguration], error) {
-	out, err := s.ListConfigurations(ctx, in.Project, in.PolicyType)
-	return nil, server.List(out), err
+func (s *service) listConfigurations(ctx context.Context, _ *mcp.CallToolRequest, in ListConfigurationsInput) (*mcp.CallToolResult, server.PagedListResult[PolicyConfiguration], error) {
+	out, token, err := s.ListConfigurations(ctx, in.Project, in.PolicyType, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 // GetConfigurationInput identifies a single policy configuration.

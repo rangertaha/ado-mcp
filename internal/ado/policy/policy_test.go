@@ -34,8 +34,9 @@ func newTestService(t *testing.T, h http.HandlerFunc) (*service, *httptest.Serve
 // nobody re-adds them.
 func TestListConfigurations_DoesNotSendDeadParams(t *testing.T) {
 	allowed := map[string]bool{
-		"policyType":  true,
-		"api-version": true, // client-level, not a domain filter
+		"policyType":        true,
+		"continuationToken": true,
+		"api-version":       true, // client-level, not a domain filter
 	}
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proj/_apis/policy/configurations" {
@@ -56,30 +57,37 @@ func TestListConfigurations_DoesNotSendDeadParams(t *testing.T) {
 		if q.Get("policyType") != "abc123" {
 			t.Errorf("policyType = %q", q.Get("policyType"))
 		}
+		if q.Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", q.Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"isEnabled":true,"isBlocking":true}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListConfigurations(context.Background(), "proj", "abc123")
+	out, token, err := svc.ListConfigurations(context.Background(), "proj", "abc123", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 1 {
 		t.Errorf("got %+v", out)
 	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
 }
 
 func TestListConfigurations_OmitsPolicyTypeWhenEmpty(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("policyType") != "" {
-			t.Errorf("expected no policyType, got %q", r.URL.RawQuery)
+		if q.Get("policyType") != "" || q.Has("continuationToken") {
+			t.Errorf("expected no policyType/continuationToken, got %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListConfigurations(context.Background(), "proj", ""); err != nil {
+	if _, _, err := svc.ListConfigurations(context.Background(), "proj", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -91,7 +99,7 @@ func TestListConfigurations_PropagatesError(t *testing.T) {
 	})
 	defer srv.Close()
 
-	_, err := svc.ListConfigurations(context.Background(), "proj", "")
+	_, _, err := svc.ListConfigurations(context.Background(), "proj", "", "")
 	if err == nil {
 		t.Fatal("expected error")
 	}

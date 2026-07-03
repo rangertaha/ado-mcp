@@ -20,7 +20,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "git_get_repository", Title: "Get repository",
 		Description: "Get a Git repository by name or ID."}, svc.getRepository)
 	server.Register(s, server.ToolDef{Name: "git_list_refs", Title: "List refs/branches",
-		Description: "List refs in a repository. Use filter \"heads/\" for branches or \"tags/\" for tags. Optionally include commit statuses (and limit to the latest per pipeline) or peel annotated tags to their target commit."}, svc.listRefs)
+		Description: "List refs in a repository. Use filter \"heads/\" for branches or \"tags/\" for tags. Optionally include commit statuses (and limit to the latest per pipeline) or peel annotated tags to their target commit. Returns a continuationToken to fetch the next page when more refs exist."}, svc.listRefs)
 	server.Register(s, server.ToolDef{Name: "git_list_commits", Title: "List commits",
 		Description: "List commits in a repository, optionally on a specific branch, filtered by author or date range, restricted to a file/folder path, and paged with top/skip."}, svc.listCommits)
 	server.Register(s, server.ToolDef{Name: "git_get_file", Title: "Get file content",
@@ -102,6 +102,8 @@ type ListRefsInput struct {
 	IncludeStatuses    bool   `json:"includeStatuses,omitempty" jsonschema:"include commit statuses for each ref (optional)"`
 	LatestStatusesOnly bool   `json:"latestStatusesOnly,omitempty" jsonschema:"when includeStatuses is set, only return the most recent status per pipeline (optional)"`
 	PeelTags           bool   `json:"peelTags,omitempty" jsonschema:"resolve annotated tag object IDs to the commit they point at (optional)"`
+	Top                int    `json:"top,omitempty" jsonschema:"maximum number of refs to return, capped at 1000 (optional; defaults to 100 once continuationToken is set)"`
+	ContinuationToken  string `json:"continuationToken,omitempty" jsonschema:"token from a previous call's response, to fetch the next page (optional)"`
 }
 
 // ListCommitsInput filters commits.
@@ -230,9 +232,9 @@ func (s *service) getRepository(ctx context.Context, _ *mcp.CallToolRequest, in 
 	return nil, out, err
 }
 
-func (s *service) listRefs(ctx context.Context, _ *mcp.CallToolRequest, in ListRefsInput) (*mcp.CallToolResult, server.ListResult[Ref], error) {
-	out, err := s.ListRefs(ctx, in.Project, in.Repo, in.Filter, in.IncludeStatuses, in.LatestStatusesOnly, in.PeelTags)
-	return nil, server.List(out), err
+func (s *service) listRefs(ctx context.Context, _ *mcp.CallToolRequest, in ListRefsInput) (*mcp.CallToolResult, server.PagedListResult[Ref], error) {
+	out, token, err := s.ListRefs(ctx, in.Project, in.Repo, in.Filter, in.IncludeStatuses, in.LatestStatusesOnly, in.PeelTags, in.Top, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 func (s *service) listCommits(ctx context.Context, _ *mcp.CallToolRequest, in ListCommitsInput) (*mcp.CallToolResult, server.ListResult[Commit], error) {

@@ -104,20 +104,31 @@ func (s *service) DeployEnvironment(ctx context.Context, project string, release
 	return &out, nil
 }
 
-// ListDefinitions lists the release definitions in a project.
-func (s *service) ListDefinitions(ctx context.Context, project string) ([]ReleaseDefinition, error) {
+// ListDefinitions lists a page of the release definitions in a project, plus
+// the continuation token to fetch the next page (empty when there is none).
+// Azure DevOps returns that next-page token on the X-MS-ContinuationToken
+// response header, not the body, so this uses Do directly (the GetJSON
+// helpers discard headers) -- confirmed against Microsoft's REST API docs.
+func (s *service) ListDefinitions(ctx context.Context, project, continuationToken string) ([]ReleaseDefinition, string, error) {
+	q := url.Values{}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[ReleaseDefinition]
 	path := fmt.Sprintf("/%s/_apis/release/definitions", url.PathEscape(project))
-	if err := s.c.VSRM.GetJSON(ctx, path, nil, &out); err != nil {
-		return nil, err
+	resp, err := s.c.VSRM.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
-// ListReleases lists releases in a project, optionally filtered by definition
-// ID, creator, created-time range, status, environment status, source branch,
-// search text, tag, or query order.
-func (s *service) ListReleases(ctx context.Context, project string, definitionID, top int, createdBy, minCreatedTime, maxCreatedTime, statusFilter string, environmentStatusFilter int, sourceBranchFilter, searchText, tagFilter, queryOrder string) ([]Release, error) {
+// ListReleases lists a page of releases in a project, optionally filtered by
+// definition ID, creator, created-time range, status, environment status,
+// source branch, search text, tag, or query order, plus the continuation
+// token to fetch the next page (empty when there is none). See ListDefinitions
+// for why this uses Do directly.
+func (s *service) ListReleases(ctx context.Context, project string, definitionID, top int, createdBy, minCreatedTime, maxCreatedTime, statusFilter string, environmentStatusFilter int, sourceBranchFilter, searchText, tagFilter, queryOrder, continuationToken string) ([]Release, string, error) {
 	q := url.Values{}
 	if definitionID > 0 {
 		q.Set("definitionId", strconv.Itoa(definitionID))
@@ -152,12 +163,16 @@ func (s *service) ListReleases(ctx context.Context, project string, definitionID
 	if queryOrder != "" {
 		q.Set("queryOrder", queryOrder)
 	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[Release]
 	path := fmt.Sprintf("/%s/_apis/release/releases", url.PathEscape(project))
-	if err := s.c.VSRM.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.VSRM.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetRelease gets a single release by ID.
@@ -184,10 +199,12 @@ func (s *service) CreateRelease(ctx context.Context, project string, definitionI
 	return &out, nil
 }
 
-// ListDeployments lists deployments in a project, optionally filtered by
-// definition ID, creator, started-time range, deployment status, operation
-// status, or source branch.
-func (s *service) ListDeployments(ctx context.Context, project string, definitionID, top int, createdBy, minStartedTime, maxStartedTime, deploymentStatus, operationStatus, sourceBranch string) ([]Deployment, error) {
+// ListDeployments lists a page of deployments in a project, optionally
+// filtered by definition ID, creator, started-time range, deployment status,
+// operation status, or source branch, plus the continuation token to fetch
+// the next page (empty when there is none). See ListDefinitions for why this
+// uses Do directly.
+func (s *service) ListDeployments(ctx context.Context, project string, definitionID, top int, createdBy, minStartedTime, maxStartedTime, deploymentStatus, operationStatus, sourceBranch, continuationToken string) ([]Deployment, string, error) {
 	q := url.Values{}
 	if definitionID > 0 {
 		q.Set("definitionId", strconv.Itoa(definitionID))
@@ -213,12 +230,16 @@ func (s *service) ListDeployments(ctx context.Context, project string, definitio
 	if sourceBranch != "" {
 		q.Set("sourceBranch", sourceBranch)
 	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[Deployment]
 	path := fmt.Sprintf("/%s/_apis/release/deployments", url.PathEscape(project))
-	if err := s.c.VSRM.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.VSRM.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // ListApprovals lists approvals in a project, optionally filtered by status

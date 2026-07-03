@@ -37,7 +37,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "dtask_list_environments",
 		Title:       "List environments",
-		Description: "List the deployment environments within a project.",
+		Description: "List the deployment environments within a project. Returns a continuationToken to fetch the next page when more environments exist.",
 	}, svc.listEnvironments)
 
 	server.Register(s, server.ToolDef{
@@ -68,7 +68,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "dtask_list_deployment_groups",
 		Title:       "List deployment groups",
-		Description: "List the deployment groups within a project, optionally filtered by name.",
+		Description: "List the deployment groups within a project, optionally filtered by name. Returns a continuationToken to fetch the next page when more deployment groups exist.",
 	}, svc.listDeploymentGroups)
 
 	server.Register(s, server.ToolDef{
@@ -96,7 +96,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "dtask_list_deployment_group_targets",
 		Title:       "List deployment group targets",
-		Description: "List the target machines registered in a deployment group.",
+		Description: "List the target machines registered in a deployment group. Returns a continuationToken to fetch the next page when more targets exist.",
 	}, svc.listDeploymentGroupTargets)
 }
 
@@ -136,12 +136,13 @@ func (s *service) createVariableGroup(ctx context.Context, _ *mcp.CallToolReques
 
 // ListEnvironmentsInput selects the project whose environments are listed.
 type ListEnvironmentsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"token from a previous call's response, to fetch the next page (optional)"`
 }
 
-func (s *service) listEnvironments(ctx context.Context, _ *mcp.CallToolRequest, in ListEnvironmentsInput) (*mcp.CallToolResult, server.ListResult[Environment], error) {
-	out, err := s.ListEnvironments(ctx, in.Project)
-	return nil, server.List(out), err
+func (s *service) listEnvironments(ctx context.Context, _ *mcp.CallToolRequest, in ListEnvironmentsInput) (*mcp.CallToolResult, server.PagedListResult[Environment], error) {
+	out, token, err := s.ListEnvironments(ctx, in.Project, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 // GetEnvironmentInput identifies a single deployment environment.
@@ -191,13 +192,14 @@ func (s *service) listSecureFiles(ctx context.Context, _ *mcp.CallToolRequest, i
 
 // ListDeploymentGroupsInput selects the project whose deployment groups are listed.
 type ListDeploymentGroupsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	Name    string `json:"name,omitempty" jsonschema:"filter to the deployment group with this name (optional)"`
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	Name              string `json:"name,omitempty" jsonschema:"filter to the deployment group with this name (optional)"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"token from a previous call's response, to fetch the next page (optional)"`
 }
 
-func (s *service) listDeploymentGroups(ctx context.Context, _ *mcp.CallToolRequest, in ListDeploymentGroupsInput) (*mcp.CallToolResult, server.ListResult[DeploymentGroup], error) {
-	out, err := s.ListDeploymentGroups(ctx, in.Project, in.Name)
-	return nil, server.List(out), err
+func (s *service) listDeploymentGroups(ctx context.Context, _ *mcp.CallToolRequest, in ListDeploymentGroupsInput) (*mcp.CallToolResult, server.PagedListResult[DeploymentGroup], error) {
+	out, token, err := s.ListDeploymentGroups(ctx, in.Project, in.Name, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 // GetDeploymentGroupInput identifies a single deployment group.
@@ -245,7 +247,7 @@ type ListDeploymentGroupTargetsInput struct {
 	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"continuation token from a previous response, used to fetch the next page (optional)"`
 }
 
-func (s *service) listDeploymentGroupTargets(ctx context.Context, _ *mcp.CallToolRequest, in ListDeploymentGroupTargetsInput) (*mcp.CallToolResult, server.ListResult[DeploymentMachine], error) {
-	out, err := s.ListDeploymentGroupTargets(ctx, in.Project, in.DeploymentGroupID, in.Top, in.ContinuationToken)
-	return nil, server.List(out), err
+func (s *service) listDeploymentGroupTargets(ctx context.Context, _ *mcp.CallToolRequest, in ListDeploymentGroupTargetsInput) (*mcp.CallToolResult, server.PagedListResult[DeploymentMachine], error) {
+	out, token, err := s.ListDeploymentGroupTargets(ctx, in.Project, in.DeploymentGroupID, in.Top, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }

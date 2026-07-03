@@ -281,12 +281,31 @@ func TestGetRevision(t *testing.T) {
 	}
 }
 
+// ListDeletedWorkItems must call GET recyclebin twice: once with no "ids" to
+// get shallow {id,url} references, then again with those IDs to get full
+// detail. Both are plain JSON arrays, not {value,count} envelopes (confirmed
+// against Microsoft's REST API docs, including live example responses).
 func TestListDeletedWorkItems(t *testing.T) {
+	var calls int
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/wit/recyclebin" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":7,"name":"Bug 7"}]}`))
+		calls++
+		switch calls {
+		case 1:
+			if r.URL.Query().Has("ids") {
+				t.Errorf("first call must not send ids, got %q", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`[{"id":7},{"id":9}]`))
+		case 2:
+			if got := r.URL.Query().Get("ids"); got != "7,9" {
+				t.Errorf("ids = %q, want %q", got, "7,9")
+			}
+			_, _ = w.Write([]byte(`[{"id":7,"name":"Bug 7","project":"Proj","type":"Bug","deletedBy":"ada"},{"id":9,"name":"Bug 9"}]`))
+		default:
+			t.Errorf("unexpected extra call %d", calls)
+		}
 	})
 	defer srv.Close()
 
@@ -294,8 +313,32 @@ func TestListDeletedWorkItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].ID != 7 {
+	if calls != 2 {
+		t.Fatalf("expected 2 requests (shallow refs + full detail), got %d", calls)
+	}
+	if len(got) != 2 || got[0].ID != 7 || got[0].Name != "Bug 7" || got[0].Project != "Proj" {
 		t.Errorf("ListDeletedWorkItems = %+v", got)
+	}
+}
+
+// An empty recycle bin must skip the second (ids=) call entirely.
+func TestListDeletedWorkItems_EmptySkipsSecondCall(t *testing.T) {
+	var calls int
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = w.Write([]byte(`[]`))
+	})
+	defer srv.Close()
+
+	got, err := svc.ListDeletedWorkItems(context.Background(), "proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Errorf("expected 1 request for an empty recycle bin, got %d", calls)
+	}
+	if len(got) != 0 {
+		t.Errorf("got %+v", got)
 	}
 }
 
@@ -400,16 +443,43 @@ func TestListComments_UsesPreviewAPIVersion(t *testing.T) {
 		if r.URL.Query().Get("api-version") != "7.1-preview.4" {
 			t.Errorf("api-version = %q", r.URL.Query().Get("api-version"))
 		}
-		_, _ = w.Write([]byte(`{"totalCount":1,"comments":[{"id":1,"text":"hi"}]}`))
+		_, _ = w.Write([]byte(`{"totalCount":3,"comments":[{"id":1,"text":"hi"}],"continuationToken":"tok-next"}`))
 	})
 	defer srv.Close()
 
-	got, err := svc.ListComments(context.Background(), "proj", 42)
+	got, token, err := svc.ListComments(context.Background(), "proj", 42, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].Text != "hi" {
 		t.Errorf("ListComments = %+v", got)
+	}
+	// The continuation token comes back in the response body here (unlike
+	// several other paged endpoints, which use a response header) --
+	// without threading it through, comments beyond the first page would be
+	// silently unreachable.
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
+}
+
+// ListComments must forward top and continuationToken when set.
+func TestListComments_ForwardsPaging(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("$top") != "5" || q.Get("continuationToken") != "tok-1" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"totalCount":10,"comments":[]}`))
+	})
+	defer srv.Close()
+
+	_, token, err := svc.ListComments(context.Background(), "proj", 42, 5, "tok-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty (no more pages)", token)
 	}
 }
 

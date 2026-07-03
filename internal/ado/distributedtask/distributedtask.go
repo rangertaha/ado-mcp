@@ -113,13 +113,18 @@ func (s *service) CreateVariableGroup(ctx context.Context, project string, body 
 }
 
 // ListEnvironments returns the deployment environments within a project.
-func (s *service) ListEnvironments(ctx context.Context, project string) ([]Environment, error) {
+func (s *service) ListEnvironments(ctx context.Context, project, continuationToken string) ([]Environment, string, error) {
+	q := url.Values{}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[Environment]
 	path := fmt.Sprintf("/%s/_apis/distributedtask/environments", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetEnvironment returns a single deployment environment by its ID within a project.
@@ -178,17 +183,21 @@ func (s *service) ListSecureFiles(ctx context.Context, project, namePattern stri
 
 // ListDeploymentGroups returns the deployment groups within a project,
 // optionally filtered by name.
-func (s *service) ListDeploymentGroups(ctx context.Context, project, name string) ([]DeploymentGroup, error) {
+func (s *service) ListDeploymentGroups(ctx context.Context, project, name, continuationToken string) ([]DeploymentGroup, string, error) {
 	q := url.Values{}
 	if name != "" {
 		q.Set("name", name)
 	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[DeploymentGroup]
 	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetDeploymentGroup returns a single deployment group by its ID within a
@@ -196,7 +205,7 @@ func (s *service) ListDeploymentGroups(ctx context.Context, project, name string
 func (s *service) GetDeploymentGroup(ctx context.Context, project string, deploymentGroupID int, includeTargets bool) (*DeploymentGroup, error) {
 	q := url.Values{}
 	if includeTargets {
-		q.Set("expand", "machines")
+		q.Set("$expand", "machines")
 	}
 	var out DeploymentGroup
 	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups/%s",
@@ -225,9 +234,13 @@ func (s *service) DeleteDeploymentGroup(ctx context.Context, project string, dep
 	return s.c.Org.Delete(ctx, path, nil, nil)
 }
 
-// ListDeploymentGroupTargets returns the target machines registered in a
-// deployment group, optionally paged with top/continuationToken.
-func (s *service) ListDeploymentGroupTargets(ctx context.Context, project string, deploymentGroupID, top int, continuationToken string) ([]DeploymentMachine, error) {
+// ListDeploymentGroupTargets returns a page of the target machines registered
+// in a deployment group, optionally paged with top/continuationToken, plus
+// the continuation token to fetch the next page (empty when there is none).
+// Azure DevOps returns that next-page token on the X-MS-ContinuationToken
+// response header, not the body, so this uses Do directly (the GetJSON
+// helpers discard headers) -- confirmed against Microsoft's REST API docs.
+func (s *service) ListDeploymentGroupTargets(ctx context.Context, project string, deploymentGroupID, top int, continuationToken string) ([]DeploymentMachine, string, error) {
 	q := url.Values{}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
@@ -238,8 +251,9 @@ func (s *service) ListDeploymentGroupTargets(ctx context.Context, project string
 	var out client.List[DeploymentMachine]
 	path := fmt.Sprintf("/%s/_apis/distributedtask/deploymentgroups/%s/targets",
 		url.PathEscape(project), url.PathEscape(strconv.Itoa(deploymentGroupID)))
-	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }

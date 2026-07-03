@@ -199,7 +199,13 @@ func (s *service) GetRepository(ctx context.Context, project, repo string) (*Rep
 // ListRefs returns refs (branches/tags) in a repository, optionally filtered
 // (e.g. filter="heads/" for branches, "tags/" for tags), and optionally
 // including commit statuses and/or peeled tag object IDs.
-func (s *service) ListRefs(ctx context.Context, project, repo, filter string, includeStatuses, latestStatusesOnly, peelTags bool) ([]Ref, error) {
+// ListRefs lists a page of the refs in a repository, plus the continuation
+// token to fetch the next page (empty when there is none). Azure DevOps
+// returns that next-page token on the X-MS-ContinuationToken response
+// header, not the body, so this uses Do directly (the GetJSON helpers
+// discard headers) -- confirmed against Microsoft's REST API docs, which
+// also note that $top defaults to 100 once a continuationToken is supplied.
+func (s *service) ListRefs(ctx context.Context, project, repo, filter string, includeStatuses, latestStatusesOnly, peelTags bool, top int, continuationToken string) ([]Ref, string, error) {
 	q := url.Values{}
 	if filter != "" {
 		q.Set("filter", filter)
@@ -213,12 +219,19 @@ func (s *service) ListRefs(ctx context.Context, project, repo, filter string, in
 	if peelTags {
 		q.Set("peelTags", "true")
 	}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[Ref]
 	path := fmt.Sprintf("/%s/_apis/git/repositories/%s/refs", url.PathEscape(project), url.PathEscape(repo))
-	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // ListCommits returns commits in a repository, optionally restricted to a
@@ -418,7 +431,7 @@ type Push struct {
 // yet exist (so a push can create it).
 func (s *service) branchHeadObjectID(ctx context.Context, project, repo, branch string) (string, error) {
 	branch = shortBranchName(branch)
-	refs, err := s.ListRefs(ctx, project, repo, "heads/"+branch, false, false, false)
+	refs, _, err := s.ListRefs(ctx, project, repo, "heads/"+branch, false, false, false, 0, "")
 	if err != nil {
 		return "", err
 	}

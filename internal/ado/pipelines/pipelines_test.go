@@ -25,6 +25,9 @@ func newTestService(t *testing.T, h http.HandlerFunc) (*service, *httptest.Serve
 	return &service{c: &ado.Clients{Org: c}}, srv
 }
 
+// ListPipelines's continuation token is returned via the
+// X-MS-ContinuationToken response header, not the body, confirmed against
+// Microsoft's REST API docs.
 func TestListPipelines(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proj/_apis/pipelines" {
@@ -33,16 +36,23 @@ func TestListPipelines(t *testing.T) {
 		if r.URL.Query().Get("$top") != "5" {
 			t.Errorf("$top = %q", r.URL.RawQuery)
 		}
+		if r.URL.Query().Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", r.URL.Query().Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":3,"name":"CI"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListPipelines(context.Background(), "proj", 5)
+	out, token, err := svc.ListPipelines(context.Background(), "proj", 5, "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 3 || out[0].Name != "CI" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -227,23 +237,33 @@ func TestListBuilds_ForwardsFilters(t *testing.T) {
 		if q.Get("branchName") != "refs/heads/main" || q.Get("queryOrder") != "queueTimeDescending" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		if q.Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":21,"buildNumber":"20240101.1"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListBuilds(context.Background(), "proj", 7, 5, "user-1", "2024-01-01", "2024-02-01", "completed", "succeeded", "manual", "refs/heads/main", "queueTimeDescending")
+	out, token, err := svc.ListBuilds(context.Background(), "proj", 7, 5, "user-1", "2024-01-01", "2024-02-01", "completed", "succeeded", "manual", "refs/heads/main", "queueTimeDescending", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 21 {
 		t.Errorf("got %+v", out)
 	}
+	// The next-page token comes back on the response header, not the JSON
+	// body -- without capturing it, pagination silently truncates after the
+	// first page.
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
 }
 
 func TestListBuilds_OmitsFiltersWhenUnset(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		for _, key := range []string{"definitions", "$top", "requestedFor", "minTime", "maxTime", "statusFilter", "resultFilter", "reasonFilter", "branchName", "queryOrder"} {
+		for _, key := range []string{"definitions", "$top", "requestedFor", "minTime", "maxTime", "statusFilter", "resultFilter", "reasonFilter", "branchName", "queryOrder", "continuationToken"} {
 			if q.Get(key) != "" {
 				t.Errorf("expected %q to be absent, query = %q", key, r.URL.RawQuery)
 			}
@@ -252,7 +272,7 @@ func TestListBuilds_OmitsFiltersWhenUnset(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListBuilds(context.Background(), "proj", 0, 0, "", "", "", "", "", "", "", ""); err != nil {
+	if _, _, err := svc.ListBuilds(context.Background(), "proj", 0, 0, "", "", "", "", "", "", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -264,44 +284,51 @@ func TestListBuilds_PropagatesError(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListBuilds(context.Background(), "proj", 0, 0, "", "", "", "", "", "", "", ""); err == nil {
+	if _, _, err := svc.ListBuilds(context.Background(), "proj", 0, 0, "", "", "", "", "", "", "", "", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }
 
+// ListDefinitions's continuation token is returned via the
+// X-MS-ContinuationToken response header, not the body, confirmed against
+// Microsoft's REST API docs.
 func TestListDefinitions_ForwardsFilters(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proj/_apis/build/definitions" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		q := r.URL.Query()
-		if q.Get("name") != "MyBuild*" || q.Get("path") != "\\MyFolder" {
+		if q.Get("name") != "MyBuild*" || q.Get("path") != "\\MyFolder" || q.Get("continuationToken") != "tok-1" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":4,"name":"MyBuild-CI"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListDefinitions(context.Background(), "proj", "MyBuild*", "\\MyFolder")
+	out, token, err := svc.ListDefinitions(context.Background(), "proj", "MyBuild*", "\\MyFolder", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 4 {
 		t.Errorf("got %+v", out)
 	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
 }
 
 func TestListDefinitions_OmitsFiltersWhenUnset(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("name") != "" || q.Get("path") != "" {
+		if q.Get("name") != "" || q.Get("path") != "" || q.Has("continuationToken") {
 			t.Errorf("expected filters absent, query = %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListDefinitions(context.Background(), "proj", "", ""); err != nil {
+	if _, _, err := svc.ListDefinitions(context.Background(), "proj", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -97,18 +97,26 @@ type Change struct {
 
 // --- Pipeline operations ---
 
-// ListPipelines returns the pipelines in a project.
-func (s *service) ListPipelines(ctx context.Context, project string, top int) ([]Pipeline, error) {
+// ListPipelines returns a page of the pipelines in a project, plus the
+// continuation token to fetch the next page (empty when there is none).
+// Azure DevOps returns that next-page token on the X-MS-ContinuationToken
+// response header, not the body, so this uses Do directly (the GetJSON
+// helpers discard headers) -- confirmed against Microsoft's REST API docs.
+func (s *service) ListPipelines(ctx context.Context, project string, top int, continuationToken string) ([]Pipeline, string, error) {
 	q := url.Values{}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))
 	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[Pipeline]
 	path := fmt.Sprintf("/%s/_apis/pipelines", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetPipeline returns a single pipeline by ID.
@@ -161,9 +169,14 @@ func (s *service) RunPipeline(ctx context.Context, project string, pipelineID in
 
 // --- Build operations ---
 
-// ListBuilds returns builds in a project, optionally filtered by definition
-// and by requester, time range, status, result, reason, branch, or query order.
-func (s *service) ListBuilds(ctx context.Context, project string, definitionID, top int, requestedFor, minTime, maxTime, statusFilter, resultFilter, reasonFilter, branchName, queryOrder string) ([]Build, error) {
+// ListBuilds returns a page of builds in a project, optionally filtered by
+// definition and by requester, time range, status, result, reason, branch, or
+// query order, plus the continuation token to fetch the next page (empty
+// when there is none). Azure DevOps returns that next-page token on the
+// X-MS-ContinuationToken response header, not the body, so this uses Do
+// directly (the GetJSON helpers discard headers) -- confirmed against
+// Microsoft's REST API docs.
+func (s *service) ListBuilds(ctx context.Context, project string, definitionID, top int, requestedFor, minTime, maxTime, statusFilter, resultFilter, reasonFilter, branchName, queryOrder, continuationToken string) ([]Build, string, error) {
 	q := url.Values{}
 	if definitionID > 0 {
 		q.Set("definitions", strconv.Itoa(definitionID))
@@ -195,12 +208,16 @@ func (s *service) ListBuilds(ctx context.Context, project string, definitionID, 
 	if queryOrder != "" {
 		q.Set("queryOrder", queryOrder)
 	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[Build]
 	path := fmt.Sprintf("/%s/_apis/build/builds", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetBuild returns a single build by ID.
@@ -223,9 +240,11 @@ func (s *service) GetBuildLog(ctx context.Context, project string, buildID, logI
 	return raw.String(), nil
 }
 
-// ListDefinitions returns the build definitions in a project, optionally
-// filtered by name (supports wildcards) or folder path.
-func (s *service) ListDefinitions(ctx context.Context, project, name, path string) ([]Definition, error) {
+// ListDefinitions returns a page of the build definitions in a project,
+// optionally filtered by name (supports wildcards) or folder path, plus the
+// continuation token to fetch the next page (empty when there is none). See
+// ListPipelines for why this uses Do directly.
+func (s *service) ListDefinitions(ctx context.Context, project, name, path, continuationToken string) ([]Definition, string, error) {
 	q := url.Values{}
 	if name != "" {
 		q.Set("name", name)
@@ -233,12 +252,16 @@ func (s *service) ListDefinitions(ctx context.Context, project, name, path strin
 	if path != "" {
 		q.Set("path", path)
 	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[Definition]
 	apiPath := fmt.Sprintf("/%s/_apis/build/definitions", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, apiPath, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: apiPath, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetDefinition returns a single build definition by ID as a raw object.

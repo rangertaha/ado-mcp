@@ -39,10 +39,22 @@ type TestSuite struct {
 	ParentSuite any    `json:"parentSuite,omitempty"`
 }
 
-// TestCase represents a test case within a test suite. The work item shape
-// varies, so it is kept as an opaque value.
+// TestCase represents a test case within a test suite, as returned by the
+// Test Plan API's "Suite Test Case - Get Test Case List" (used by
+// ListTestCases). The work item shape varies, so it is kept as an opaque
+// value.
 type TestCase struct {
 	WorkItem any `json:"workItem,omitempty"`
+}
+
+// SuiteTestCase represents a test case as returned by the (older) Test API's
+// "Test Suites - Add" (used by AddSuiteCases) -- a distinct response shape
+// from TestCase/ListTestCases despite the conceptual overlap: the work item
+// reference here is under "testCase", not "workItem" (confirmed against
+// Microsoft's REST API docs, including a live example response).
+type SuiteTestCase struct {
+	TestCase         any `json:"testCase,omitempty"`
+	PointAssignments any `json:"pointAssignments,omitempty"`
 }
 
 // TestRun represents a test run.
@@ -139,38 +151,62 @@ func (s *service) GetPlan(ctx context.Context, project string, planID int) (*Tes
 	return &out, nil
 }
 
-// ListSuites lists the test suites in a test plan.
-func (s *service) ListSuites(ctx context.Context, project string, planID int) ([]TestSuite, error) {
+// ListSuites lists a page of the test suites in a test plan, plus the
+// continuation token to fetch the next page (empty when there is none).
+// Azure DevOps returns that next-page token on the X-MS-ContinuationToken
+// response header, not the body, so this uses Do directly (the GetJSON
+// helpers discard headers) -- confirmed against Microsoft's REST API docs.
+func (s *service) ListSuites(ctx context.Context, project string, planID int, continuationToken string) ([]TestSuite, string, error) {
+	q := url.Values{}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[TestSuite]
 	path := fmt.Sprintf("/%s/_apis/testplan/Plans/%d/suites", url.PathEscape(project), planID)
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
-// ListTestCases lists the test cases in a test suite.
-func (s *service) ListTestCases(ctx context.Context, project string, planID, suiteID int) ([]TestCase, error) {
+// ListTestCases lists a page of the test cases in a test suite, plus the
+// continuation token to fetch the next page (empty when there is none). See
+// ListSuites for why this uses Do directly.
+func (s *service) ListTestCases(ctx context.Context, project string, planID, suiteID int, continuationToken string) ([]TestCase, string, error) {
+	q := url.Values{}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out client.List[TestCase]
 	path := fmt.Sprintf("/%s/_apis/testplan/Plans/%d/Suites/%d/TestCase", url.PathEscape(project), planID, suiteID)
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // ListRuns lists the test runs in a project, optionally restricted to a test
 // plan and filtered by automated status.
 //
-// The real "Test Runs - List" endpoint's only documented query parameters
-// are automated, buildUri, includeRunDetails, owner, planId, and tmiRunId —
-// state, $top, and $skip are not supported and were previously sent as
-// dead, silently-ignored params (found by review); removed rather than left
-// as non-functional filters.
-func (s *service) ListRuns(ctx context.Context, project string, planID int, includeRunDetails, automated bool) ([]TestRun, error) {
+// The real "Test Runs - List" endpoint's documented query parameters are
+// automated, buildUri, includeRunDetails, owner, planId, tmiRunId, $skip,
+// and $top (confirmed against Microsoft's REST API docs) — state is the only
+// one that isn't supported. An earlier pass had removed $top/$skip too,
+// based on the mistaken premise that neither was real; without them, this
+// endpoint (documented as capping at 100 results per call) silently
+// truncated for any project with more test runs than that.
+func (s *service) ListRuns(ctx context.Context, project string, planID, top, skip int, includeRunDetails, automated bool) ([]TestRun, error) {
 	q := url.Values{}
 	if planID > 0 {
 		q.Set("planId", strconv.Itoa(planID))
+	}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if skip > 0 {
+		q.Set("$skip", strconv.Itoa(skip))
 	}
 	if includeRunDetails {
 		q.Set("includeRunDetails", "true")
@@ -255,8 +291,8 @@ func (s *service) ListResults(ctx context.Context, project string, runID, skip, 
 
 // AddSuiteCases adds existing test case work items to a test suite.
 // testCaseIDs is a comma-separated list of work item IDs.
-func (s *service) AddSuiteCases(ctx context.Context, project string, planID, suiteID int, testCaseIDs string) ([]TestCase, error) {
-	var out client.List[TestCase]
+func (s *service) AddSuiteCases(ctx context.Context, project string, planID, suiteID int, testCaseIDs string) ([]SuiteTestCase, error) {
+	var out client.List[SuiteTestCase]
 	path := fmt.Sprintf("/%s/_apis/test/Plans/%d/Suites/%d/testcases/%s", url.PathEscape(project), planID, suiteID, idList(testCaseIDs))
 	if err := s.c.Org.PostJSON(ctx, path, nil, nil, &out); err != nil {
 		return nil, err
@@ -309,22 +345,26 @@ func (s *service) UpdatePoints(ctx context.Context, project string, planID, suit
 	return out.Value, nil
 }
 
-// ListConfigurations lists the test configurations in a project, paged via
-// top/skip.
-func (s *service) ListConfigurations(ctx context.Context, project string, top, skip int) ([]TestConfiguration, error) {
+// ListConfigurations lists a page of the test configurations in a project,
+// plus the continuation token to fetch the next page (empty when there is
+// none). The real endpoint has no $top/$skip at all -- its only paging
+// parameter is continuationToken, and the next-page token comes back on the
+// X-MS-ContinuationToken response header, not the body (confirmed against
+// Microsoft's REST API docs). $top/$skip were previously sent but silently
+// ignored by the server, and the header token was never captured, so this
+// never actually paged past the first batch.
+func (s *service) ListConfigurations(ctx context.Context, project, continuationToken string) ([]TestConfiguration, string, error) {
 	q := url.Values{}
-	if top > 0 {
-		q.Set("$top", strconv.Itoa(top))
-	}
-	if skip > 0 {
-		q.Set("$skip", strconv.Itoa(skip))
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
 	}
 	var out client.List[TestConfiguration]
 	path := fmt.Sprintf("/%s/_apis/testplan/configurations", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
-		return nil, err
+	resp, err := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: path, Query: q, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // GetConfiguration gets a single test configuration by ID.

@@ -201,29 +201,37 @@ func TestHandler_listBuilds_ForwardsAllFilters(t *testing.T) {
 		if q.Get("branchName") != "refs/heads/main" || q.Get("queryOrder") != "queueTimeDescending" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		if q.Get("continuationToken") != "tok-in" {
+			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-out")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":21,"buildNumber":"20240101.1"}]}`))
 	})
 	defer srv.Close()
 
 	in := ListBuildsInput{
-		Project:      "proj",
-		DefinitionID: 7,
-		Top:          5,
-		RequestedFor: "user-1",
-		MinTime:      "2024-01-01",
-		MaxTime:      "2024-02-01",
-		StatusFilter: "completed",
-		ResultFilter: "succeeded",
-		ReasonFilter: "manual",
-		BranchName:   "refs/heads/main",
-		QueryOrder:   "queueTimeDescending",
+		Project:           "proj",
+		DefinitionID:      7,
+		Top:               5,
+		RequestedFor:      "user-1",
+		MinTime:           "2024-01-01",
+		MaxTime:           "2024-02-01",
+		StatusFilter:      "completed",
+		ResultFilter:      "succeeded",
+		ReasonFilter:      "manual",
+		BranchName:        "refs/heads/main",
+		QueryOrder:        "queueTimeDescending",
+		ContinuationToken: "tok-in",
 	}
 	_, out, err := svc.listBuilds(context.Background(), nil, in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 21 {
-		t.Errorf("ListResult = %+v", out)
+		t.Errorf("PagedListResult = %+v", out)
+	}
+	if out.ContinuationToken != "tok-out" {
+		t.Errorf("ContinuationToken = %q, want %q", out.ContinuationToken, "tok-out")
 	}
 }
 

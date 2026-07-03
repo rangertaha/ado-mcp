@@ -20,11 +20,11 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "test_get_plan", Title: "Get test plan",
 		Description: "Get a single test plan by ID."}, svc.getPlan)
 	server.Register(s, server.ToolDef{Name: "test_list_suites", Title: "List test suites",
-		Description: "List the test suites in a test plan."}, svc.listSuites)
+		Description: "List the test suites in a test plan. Returns a continuationToken to fetch the next page when more suites exist."}, svc.listSuites)
 	server.Register(s, server.ToolDef{Name: "test_list_cases", Title: "List test cases",
-		Description: "List the test cases in a test suite."}, svc.listTestCases)
+		Description: "List the test cases in a test suite. Returns a continuationToken to fetch the next page when more test cases exist."}, svc.listTestCases)
 	server.Register(s, server.ToolDef{Name: "test_list_runs", Title: "List test runs",
-		Description: "List the test runs in a project, optionally restricted to a test plan and filtered by automated status."}, svc.listRuns)
+		Description: "List the test runs in a project, optionally restricted to a test plan and filtered by automated status, with paging via top/skip (the API caps at 100 results per call)."}, svc.listRuns)
 	server.Register(s, server.ToolDef{Name: "test_get_run", Title: "Get test run",
 		Description: "Get a single test run by ID."}, svc.getRun)
 	server.Register(s, server.ToolDef{Name: "test_list_results", Title: "List test results",
@@ -44,7 +44,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "test_update_points", Title: "Update test points",
 		Description: "Update the outcome of one or more test points (e.g. mark as Passed, Failed, Blocked).", Write: true, Idempotent: true}, svc.updatePoints)
 	server.Register(s, server.ToolDef{Name: "test_list_configurations", Title: "List test configurations",
-		Description: "List the test configurations in a project."}, svc.listConfigurations)
+		Description: "List the test configurations in a project. Returns a continuationToken to fetch the next page when more configurations exist."}, svc.listConfigurations)
 	server.Register(s, server.ToolDef{Name: "test_get_configuration", Title: "Get test configuration",
 		Description: "Get a single test configuration by ID."}, svc.getConfiguration)
 	server.Register(s, server.ToolDef{Name: "test_create_configuration", Title: "Create test configuration",
@@ -78,37 +78,41 @@ func (s *service) getPlan(ctx context.Context, _ *mcp.CallToolRequest, in GetPla
 
 // ListSuitesInput identifies a test plan whose suites are listed.
 type ListSuitesInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	PlanID  int    `json:"planId" jsonschema:"the test plan ID"`
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	PlanID            int    `json:"planId" jsonschema:"the test plan ID"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"token from a previous call's response, to fetch the next page (optional)"`
 }
 
-func (s *service) listSuites(ctx context.Context, _ *mcp.CallToolRequest, in ListSuitesInput) (*mcp.CallToolResult, server.ListResult[TestSuite], error) {
-	out, err := s.ListSuites(ctx, in.Project, in.PlanID)
-	return nil, server.List(out), err
+func (s *service) listSuites(ctx context.Context, _ *mcp.CallToolRequest, in ListSuitesInput) (*mcp.CallToolResult, server.PagedListResult[TestSuite], error) {
+	out, token, err := s.ListSuites(ctx, in.Project, in.PlanID, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 // ListTestCasesInput identifies a test suite whose test cases are listed.
 type ListTestCasesInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	PlanID  int    `json:"planId" jsonschema:"the test plan ID"`
-	SuiteID int    `json:"suiteId" jsonschema:"the test suite ID"`
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	PlanID            int    `json:"planId" jsonschema:"the test plan ID"`
+	SuiteID           int    `json:"suiteId" jsonschema:"the test suite ID"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"token from a previous call's response, to fetch the next page (optional)"`
 }
 
-func (s *service) listTestCases(ctx context.Context, _ *mcp.CallToolRequest, in ListTestCasesInput) (*mcp.CallToolResult, server.ListResult[TestCase], error) {
-	out, err := s.ListTestCases(ctx, in.Project, in.PlanID, in.SuiteID)
-	return nil, server.List(out), err
+func (s *service) listTestCases(ctx context.Context, _ *mcp.CallToolRequest, in ListTestCasesInput) (*mcp.CallToolResult, server.PagedListResult[TestCase], error) {
+	out, token, err := s.ListTestCases(ctx, in.Project, in.PlanID, in.SuiteID, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 // ListRunsInput selects a project and optionally filters the test runs.
 type ListRunsInput struct {
 	Project           string `json:"project" jsonschema:"project name or ID"`
 	PlanID            int    `json:"planId,omitempty" jsonschema:"restrict to test runs for this test plan ID (optional)"`
+	Top               int    `json:"top,omitempty" jsonschema:"maximum number of test runs to return (optional; the API caps at 100 per call)"`
+	Skip              int    `json:"skip,omitempty" jsonschema:"number of test runs to skip, for paging (optional)"`
 	IncludeRunDetails bool   `json:"includeRunDetails,omitempty" jsonschema:"include additional run details (optional)"`
 	Automated         bool   `json:"automated,omitempty" jsonschema:"restrict to automated test runs (optional)"`
 }
 
 func (s *service) listRuns(ctx context.Context, _ *mcp.CallToolRequest, in ListRunsInput) (*mcp.CallToolResult, server.ListResult[TestRun], error) {
-	out, err := s.ListRuns(ctx, in.Project, in.PlanID, in.IncludeRunDetails, in.Automated)
+	out, err := s.ListRuns(ctx, in.Project, in.PlanID, in.Top, in.Skip, in.IncludeRunDetails, in.Automated)
 	return nil, server.List(out), err
 }
 
@@ -181,7 +185,7 @@ type AddSuiteCasesInput struct {
 	TestCaseIDs string `json:"testCaseIds" jsonschema:"comma-separated list of test case work item IDs to add"`
 }
 
-func (s *service) addSuiteCases(ctx context.Context, _ *mcp.CallToolRequest, in AddSuiteCasesInput) (*mcp.CallToolResult, server.ListResult[TestCase], error) {
+func (s *service) addSuiteCases(ctx context.Context, _ *mcp.CallToolRequest, in AddSuiteCasesInput) (*mcp.CallToolResult, server.ListResult[SuiteTestCase], error) {
 	out, err := s.AddSuiteCases(ctx, in.Project, in.PlanID, in.SuiteID, in.TestCaseIDs)
 	return nil, server.List(out), err
 }
@@ -235,14 +239,13 @@ func (s *service) updatePoints(ctx context.Context, _ *mcp.CallToolRequest, in U
 // ListConfigurationsInput selects a project and optionally pages the test
 // configurations.
 type ListConfigurationsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	Top     int    `json:"top,omitempty" jsonschema:"maximum number of test configurations (optional)"`
-	Skip    int    `json:"skip,omitempty" jsonschema:"number of test configurations to skip, for paging (optional)"`
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"continuation token from a previous response, used to fetch the next page (optional)"`
 }
 
-func (s *service) listConfigurations(ctx context.Context, _ *mcp.CallToolRequest, in ListConfigurationsInput) (*mcp.CallToolResult, server.ListResult[TestConfiguration], error) {
-	out, err := s.ListConfigurations(ctx, in.Project, in.Top, in.Skip)
-	return nil, server.List(out), err
+func (s *service) listConfigurations(ctx context.Context, _ *mcp.CallToolRequest, in ListConfigurationsInput) (*mcp.CallToolResult, server.PagedListResult[TestConfiguration], error) {
+	out, token, err := s.ListConfigurations(ctx, in.Project, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 // GetConfigurationInput identifies a test configuration.

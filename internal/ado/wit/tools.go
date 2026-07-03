@@ -36,7 +36,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "wit_list_comments",
 		Title:       "List work item comments",
-		Description: "List the comments on a work item.",
+		Description: "List the comments on a work item. Returns a continuationToken to fetch the next page when more comments exist.",
 	}, svc.listComments)
 
 	server.Register(s, server.ToolDef{
@@ -189,8 +189,10 @@ type QueryInput struct {
 
 // WorkItemCommentsInput identifies a work item for comment listing.
 type WorkItemCommentsInput struct {
-	Project string `json:"project" jsonschema:"project name or ID"`
-	ID      int    `json:"id" jsonschema:"work item ID"`
+	Project           string `json:"project" jsonschema:"project name or ID"`
+	ID                int    `json:"id" jsonschema:"work item ID"`
+	Top               int    `json:"top,omitempty" jsonschema:"maximum number of comments to return (optional)"`
+	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"continuation token from a previous response, used to fetch the next page (optional)"`
 }
 
 // ProjectInput identifies a project.
@@ -303,9 +305,9 @@ func (s *service) query(ctx context.Context, _ *mcp.CallToolRequest, in QueryInp
 	return nil, out, err
 }
 
-func (s *service) listComments(ctx context.Context, _ *mcp.CallToolRequest, in WorkItemCommentsInput) (*mcp.CallToolResult, server.ListResult[Comment], error) {
-	out, err := s.ListComments(ctx, in.Project, in.ID)
-	return nil, server.List(out), err
+func (s *service) listComments(ctx context.Context, _ *mcp.CallToolRequest, in WorkItemCommentsInput) (*mcp.CallToolResult, server.PagedListResult[Comment], error) {
+	out, token, err := s.ListComments(ctx, in.Project, in.ID, in.Top, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 func (s *service) listWorkItemTypes(ctx context.Context, _ *mcp.CallToolRequest, in ProjectInput) (*mcp.CallToolResult, server.ListResult[WorkItemType], error) {

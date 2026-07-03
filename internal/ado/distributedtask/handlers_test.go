@@ -268,11 +268,11 @@ func TestHandler_getDeploymentGroup_IncludeTargetsMapsToExpandMachines(t *testin
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		q := r.URL.Query()
-		if q.Get("expand") != "machines" {
-			t.Errorf("expand = %q, want %q", q.Get("expand"), "machines")
+		if q.Get("$expand") != "machines" {
+			t.Errorf("$expand = %q, want %q", q.Get("$expand"), "machines")
 		}
-		if q.Has("expands") {
-			t.Errorf("query incorrectly contains plural 'expands' key: %q", r.URL.RawQuery)
+		if q.Has("expand") || q.Has("expands") {
+			t.Errorf("query incorrectly contains a non-$-prefixed expand key: %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"id":3,"name":"dg-3","machines":[{"id":1}]}`))
 	})
@@ -291,7 +291,7 @@ func TestHandler_getDeploymentGroup_IncludeTargetsMapsToExpandMachines(t *testin
 func TestHandler_getDeploymentGroup_NoExpandWhenIncludeTargetsFalse(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Has("expand") || q.Has("expands") {
+		if q.Has("$expand") || q.Has("expand") || q.Has("expands") {
 			t.Errorf("query = %q, want no expand param", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"id":3,"name":"dg-3"}`))
@@ -404,6 +404,7 @@ func TestHandler_listDeploymentGroupTargets_ForwardsAllFields(t *testing.T) {
 		if q.Get("$top") != "50" || q.Get("continuationToken") != "tok-1" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"tags":["web"]}]}`))
 	})
 	defer srv.Close()
@@ -415,6 +416,9 @@ func TestHandler_listDeploymentGroupTargets_ForwardsAllFields(t *testing.T) {
 	}
 	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].ID != 1 {
 		t.Errorf("out = %+v", out)
+	}
+	if out.ContinuationToken != "tok-next" {
+		t.Errorf("ContinuationToken = %q, want %q", out.ContinuationToken, "tok-next")
 	}
 }
 

@@ -66,49 +66,112 @@ func TestListPlans_PropagatesError(t *testing.T) {
 	}
 }
 
+// ListSuites's continuation token is returned via the X-MS-ContinuationToken
+// response header, not the body, confirmed against Microsoft's REST API docs.
 func TestListSuites(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proj/_apis/testplan/Plans/5/suites" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
+		if r.URL.Query().Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", r.URL.Query().Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":2,"name":"Suite A"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListSuites(context.Background(), "proj", 5)
+	out, token, err := svc.ListSuites(context.Background(), "proj", 5, "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 2 {
 		t.Errorf("got %+v", out)
 	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
 }
 
+func TestListSuites_OmitsContinuationTokenWhenUnset(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("continuationToken") {
+			t.Errorf("expected no continuationToken param, got %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
+	})
+	defer srv.Close()
+
+	out, token, err := svc.ListSuites(context.Background(), "proj", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 0 {
+		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty", token)
+	}
+}
+
+// ListTestCases's continuation token is returned via the
+// X-MS-ContinuationToken response header, not the body, confirmed against
+// Microsoft's REST API docs.
 func TestListTestCases(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proj/_apis/testplan/Plans/5/Suites/9/TestCase" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
+		if r.URL.Query().Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", r.URL.Query().Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"workItem":{"id":100}}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListTestCases(context.Background(), "proj", 5, 9)
+	out, token, err := svc.ListTestCases(context.Background(), "proj", 5, 9, "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 {
 		t.Errorf("got %+v", out)
 	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
 }
 
-// ListRuns's underlying "Test Runs - List" endpoint only documents automated,
-// buildUri, includeRunDetails, owner, planId, and tmiRunId as query
-// parameters. state, $top, and $skip were previously sent as dead params and
-// were removed; this test locks in that fix so nobody re-adds them.
-func TestListRuns_DoesNotSendDeadParams(t *testing.T) {
+func TestListTestCases_OmitsContinuationTokenWhenUnset(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("continuationToken") {
+			t.Errorf("expected no continuationToken param, got %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
+	})
+	defer srv.Close()
+
+	out, token, err := svc.ListTestCases(context.Background(), "proj", 5, 9, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 0 {
+		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty", token)
+	}
+}
+
+// ListRuns's underlying "Test Runs - List" endpoint documents automated,
+// buildUri, includeRunDetails, owner, planId, tmiRunId, $skip, and $top as
+// query parameters (confirmed against Microsoft's REST API docs) -- "state"
+// is the only one that is not supported and must never be sent.
+func TestListRuns_DoesNotSendStateParam(t *testing.T) {
 	allowed := map[string]bool{
 		"planId":            true,
+		"$top":              true,
+		"$skip":             true,
 		"includeRunDetails": true,
 		"automated":         true,
 		"api-version":       true, // client-level, not a domain filter
@@ -126,20 +189,15 @@ func TestListRuns_DoesNotSendDeadParams(t *testing.T) {
 		if q.Get("state") != "" {
 			t.Errorf("state must never be sent, got %q", q.Get("state"))
 		}
-		if q.Get("$top") != "" {
-			t.Errorf("$top must never be sent, got %q", q.Get("$top"))
-		}
-		if q.Get("$skip") != "" {
-			t.Errorf("$skip must never be sent, got %q", q.Get("$skip"))
-		}
-		if q.Get("planId") != "42" || q.Get("includeRunDetails") != "true" || q.Get("automated") != "true" {
+		if q.Get("planId") != "42" || q.Get("$top") != "10" || q.Get("$skip") != "5" ||
+			q.Get("includeRunDetails") != "true" || q.Get("automated") != "true" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListRuns(context.Background(), "proj", 42, true, true); err != nil {
+	if _, err := svc.ListRuns(context.Background(), "proj", 42, 10, 5, true, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -147,14 +205,15 @@ func TestListRuns_DoesNotSendDeadParams(t *testing.T) {
 func TestListRuns_OmitsUnsetFilters(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("planId") != "" || q.Get("includeRunDetails") != "" || q.Get("automated") != "" {
+		if q.Get("planId") != "" || q.Get("$top") != "" || q.Get("$skip") != "" ||
+			q.Get("includeRunDetails") != "" || q.Get("automated") != "" {
 			t.Errorf("expected no filters, got %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":7,"name":"Run 7"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListRuns(context.Background(), "proj", 0, false, false)
+	out, err := svc.ListRuns(context.Background(), "proj", 0, 0, 0, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +377,10 @@ func TestAddSuiteCases(t *testing.T) {
 		if r.URL.Path != "/proj/_apis/test/Plans/5/Suites/9/testcases/1,2,3" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":2,"value":[{"workItem":{"id":1}},{"workItem":{"id":2}}]}`))
+		// Real Azure DevOps shape (SuiteTestCase): the work item reference is
+		// under "testCase", not "workItem" -- confirmed against Microsoft's
+		// REST API docs, including a live example response.
+		_, _ = w.Write([]byte(`{"count":2,"value":[{"testCase":{"id":"1"}},{"testCase":{"id":"2"}}]}`))
 	})
 	defer srv.Close()
 
@@ -326,7 +388,7 @@ func TestAddSuiteCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 2 {
+	if len(out) != 2 || out[0].TestCase == nil {
 		t.Errorf("out = %+v", out)
 	}
 	// Commas separating IDs must never be percent-encoded.
@@ -448,6 +510,9 @@ func TestUpdatePoints_EmptyOutcomeOmitsField(t *testing.T) {
 // "/_apis/testplan/configurations" endpoint, not the legacy
 // "/_apis/test/configurations" one.
 
+// The real endpoint has no $top/$skip at all -- its only paging mechanism is
+// continuationToken (query in, X-MS-ContinuationToken header out), confirmed
+// against Microsoft's REST API docs.
 func TestListConfigurations_UsesTestplanPath(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.URL.Path, "/_apis/testplan/configurations") {
@@ -457,34 +522,47 @@ func TestListConfigurations_UsesTestplanPath(t *testing.T) {
 			t.Errorf("path = %q must not use the legacy /_apis/test/configurations endpoint", r.URL.Path)
 		}
 		q := r.URL.Query()
-		if q.Get("$top") != "10" || q.Get("$skip") != "2" {
-			t.Errorf("query = %q", r.URL.RawQuery)
+		if q.Has("$top") || q.Has("$skip") {
+			t.Errorf("query must not contain $top/$skip (not real params), got %q", r.URL.RawQuery)
 		}
+		if q.Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", q.Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"name":"Config A"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListConfigurations(context.Background(), "proj", 10, 2)
+	out, token, err := svc.ListConfigurations(context.Background(), "proj", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].Name != "Config A" {
 		t.Errorf("got %+v", out)
 	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
 }
 
-func TestListConfigurations_OmitsUnsetPaging(t *testing.T) {
+func TestListConfigurations_OmitsContinuationTokenWhenUnset(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if q.Get("$top") != "" || q.Get("$skip") != "" {
-			t.Errorf("expected no paging params, got %q", r.URL.RawQuery)
+		if r.URL.Query().Has("continuationToken") {
+			t.Errorf("expected no continuationToken param, got %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListConfigurations(context.Background(), "proj", 0, 0); err != nil {
+	out, token, err := svc.ListConfigurations(context.Background(), "proj", "")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(out) != 0 {
+		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty (no more pages)", token)
 	}
 }
 
@@ -753,7 +831,8 @@ func TestHandler_listRuns(t *testing.T) {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		q := r.URL.Query()
-		if q.Get("planId") != "55" || q.Get("includeRunDetails") != "true" || q.Get("automated") != "true" {
+		if q.Get("planId") != "55" || q.Get("$top") != "20" || q.Get("$skip") != "10" ||
+			q.Get("includeRunDetails") != "true" || q.Get("automated") != "true" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":5,"name":"Run 5"}]}`))
@@ -761,7 +840,7 @@ func TestHandler_listRuns(t *testing.T) {
 	defer srv.Close()
 
 	_, out, err := svc.listRuns(context.Background(), nil, ListRunsInput{
-		Project: "proj-runs", PlanID: 55, IncludeRunDetails: true, Automated: true,
+		Project: "proj-runs", PlanID: 55, Top: 20, Skip: 10, IncludeRunDetails: true, Automated: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -899,7 +978,7 @@ func TestHandler_addSuiteCases(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/proj-addsuite/_apis/test/Plans/111/Suites/222/testcases/1,2,3" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":2,"value":[{"workItem":{"id":1}},{"workItem":{"id":2}}]}`))
+		_, _ = w.Write([]byte(`{"count":2,"value":[{"testCase":{"id":"1"}},{"testCase":{"id":"2"}}]}`))
 	})
 	defer srv.Close()
 
@@ -989,22 +1068,25 @@ func TestHandler_listConfigurations(t *testing.T) {
 		if r.URL.Path != "/proj-listcfg/_apis/testplan/configurations" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		q := r.URL.Query()
-		if q.Get("$top") != "15" || q.Get("$skip") != "3" {
-			t.Errorf("query = %q", r.URL.RawQuery)
+		if r.URL.Query().Get("continuationToken") != "tok-in" {
+			t.Errorf("continuationToken = %q", r.URL.Query().Get("continuationToken"))
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-out")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"name":"Config A"}]}`))
 	})
 	defer srv.Close()
 
 	_, out, err := svc.listConfigurations(context.Background(), nil, ListConfigurationsInput{
-		Project: "proj-listcfg", Top: 15, Skip: 3,
+		Project: "proj-listcfg", ContinuationToken: "tok-in",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].Name != "Config A" {
-		t.Errorf("ListResult = %+v", out)
+		t.Errorf("PagedListResult = %+v", out)
+	}
+	if out.ContinuationToken != "tok-out" {
+		t.Errorf("ContinuationToken = %q, want %q", out.ContinuationToken, "tok-out")
 	}
 }
 

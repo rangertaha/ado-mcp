@@ -116,16 +116,24 @@ func TestHandler_listComments_WrapsList(t *testing.T) {
 		if r.URL.Path != "/proj-1/_apis/wit/workItems/42/comments" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"totalCount":1,"comments":[{"id":1,"text":"comment-1"}]}`))
+		if r.URL.Query().Get("$top") != "5" || r.URL.Query().Get("continuationToken") != "tok-in" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"totalCount":1,"comments":[{"id":1,"text":"comment-1"}],"continuationToken":"tok-out"}`))
 	})
 	defer srv.Close()
 
-	_, out, err := svc.listComments(context.Background(), nil, WorkItemCommentsInput{Project: "proj-1", ID: 42})
+	_, out, err := svc.listComments(context.Background(), nil, WorkItemCommentsInput{
+		Project: "proj-1", ID: 42, Top: 5, ContinuationToken: "tok-in",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out.Count != 1 || out.Items[0].Text != "comment-1" {
-		t.Errorf("ListResult = %+v", out)
+		t.Errorf("PagedListResult = %+v", out)
+	}
+	if out.ContinuationToken != "tok-out" {
+		t.Errorf("ContinuationToken = %q, want %q", out.ContinuationToken, "tok-out")
 	}
 }
 
@@ -272,11 +280,17 @@ func TestHandler_getRevision_ReturnsPointer(t *testing.T) {
 }
 
 func TestHandler_listDeletedWorkItems_WrapsList(t *testing.T) {
+	var calls int
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proj-1/_apis/wit/recyclebin" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":7,"name":"Bug-7"}]}`))
+		calls++
+		if calls == 1 {
+			_, _ = w.Write([]byte(`[{"id":7}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":7,"name":"Bug-7"}]`))
 	})
 	defer srv.Close()
 

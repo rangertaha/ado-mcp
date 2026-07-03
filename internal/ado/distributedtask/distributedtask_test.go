@@ -162,21 +162,45 @@ func TestCreateVariableGroup_Error(t *testing.T) {
 
 // --- ListEnvironments ---
 
+// ListEnvironments's continuation token is returned via the
+// X-MS-ContinuationToken response header, not the body, confirmed against
+// Microsoft's REST API docs.
 func TestListEnvironments_Path(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/distributedtask/environments" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
+		if r.URL.Query().Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", r.URL.Query().Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":2,"value":[{"id":1,"name":"dev"},{"id":2,"name":"prod"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListEnvironments(context.Background(), "proj")
+	out, token, err := svc.ListEnvironments(context.Background(), "proj", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 2 || out[0].Name != "dev" || out[1].Name != "prod" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
+	}
+}
+
+func TestListEnvironments_OmitsContinuationTokenWhenUnset(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("continuationToken") {
+			t.Errorf("expected no continuationToken param, got %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.ListEnvironments(context.Background(), "proj", ""); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -186,7 +210,7 @@ func TestListEnvironments_Error(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListEnvironments(context.Background(), "proj"); err == nil {
+	if _, _, err := svc.ListEnvironments(context.Background(), "proj", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -359,6 +383,9 @@ func TestListSecureFiles_Error(t *testing.T) {
 
 // --- ListDeploymentGroups ---
 
+// ListDeploymentGroups's continuation token is returned via the
+// X-MS-ContinuationToken response header, not the body, confirmed against
+// Microsoft's REST API docs.
 func TestListDeploymentGroups_ForwardsFilter(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/distributedtask/deploymentgroups" {
@@ -367,16 +394,23 @@ func TestListDeploymentGroups_ForwardsFilter(t *testing.T) {
 		if r.URL.Query().Get("name") != "dg-1" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		if r.URL.Query().Get("continuationToken") != "tok-1" {
+			t.Errorf("continuationToken = %q, want %q", r.URL.Query().Get("continuationToken"), "tok-1")
+		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"name":"dg-1"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListDeploymentGroups(context.Background(), "proj", "dg-1")
+	out, token, err := svc.ListDeploymentGroups(context.Background(), "proj", "dg-1", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].Name != "dg-1" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -385,11 +419,14 @@ func TestListDeploymentGroups_OmitsUnsetFilter(t *testing.T) {
 		if r.URL.Query().Has("name") {
 			t.Errorf("query = %q, want no name filter", r.URL.RawQuery)
 		}
+		if r.URL.Query().Has("continuationToken") {
+			t.Errorf("expected no continuationToken param, got %q", r.URL.RawQuery)
+		}
 		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListDeploymentGroups(context.Background(), "proj", ""); err != nil {
+	if _, _, err := svc.ListDeploymentGroups(context.Background(), "proj", "", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -400,7 +437,7 @@ func TestListDeploymentGroups_Error(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListDeploymentGroups(context.Background(), "proj", ""); err == nil {
+	if _, _, err := svc.ListDeploymentGroups(context.Background(), "proj", "", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -408,10 +445,10 @@ func TestListDeploymentGroups_Error(t *testing.T) {
 // --- GetDeploymentGroup ---
 //
 // Regression coverage: a prior implementation set the query parameter as
-// "expands" (plural) instead of the Azure DevOps API's expected "expand"
-// (singular) when includeTargets was requested. That bug meant the server
-// never actually received an expand instruction and machines were silently
-// omitted. These tests pin the exact, singular query key.
+// "expands" (plural), then a later "fix" changed it to "expand" -- still
+// wrong. The real Azure DevOps parameter is "$expand" (confirmed against
+// Microsoft's REST API docs). Any of the wrong keys means the server never
+// receives the expand instruction and machines are silently omitted.
 
 func TestGetDeploymentGroup_IncludeTargetsSetsExpandMachines(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -419,15 +456,13 @@ func TestGetDeploymentGroup_IncludeTargetsSetsExpandMachines(t *testing.T) {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		q := r.URL.Query()
-		// CRITICAL regression assertion: the key must be "expand" (singular),
-		// not "expands". Using the wrong key would make this check pass with
-		// q.Get("expand") == "" and q.Get("expands") == "machines", which is
-		// exactly the bug that was fixed this session.
-		if q.Get("expand") != "machines" {
-			t.Errorf("expand query = %q, want %q", q.Get("expand"), "machines")
+		// CRITICAL regression assertion: the key must be "$expand", not the
+		// previously-tried "expand" or "expands".
+		if q.Get("$expand") != "machines" {
+			t.Errorf("$expand query = %q, want %q", q.Get("$expand"), "machines")
 		}
-		if q.Has("expands") {
-			t.Errorf("query incorrectly contains plural 'expands' key: %q", r.URL.RawQuery)
+		if q.Has("expand") || q.Has("expands") {
+			t.Errorf("query incorrectly contains a non-$-prefixed expand key: %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"id":3,"name":"dg-3","machines":[{"id":1}]}`))
 	})
@@ -443,9 +478,10 @@ func TestGetDeploymentGroup_IncludeTargetsSetsExpandMachines(t *testing.T) {
 }
 
 // TestGetDeploymentGroup_WrongKeyWouldFail documents, in executable form, that
-// an assertion pinned to the old buggy "expands" key does not describe actual
-// behavior: the service never sets that key, so asserting its presence would
-// fail. This guards against the regression being silently reintroduced.
+// an assertion pinned to either of the old buggy keys does not describe
+// actual behavior: the service never sets them, so asserting their presence
+// would fail. This guards against either regression being silently
+// reintroduced.
 func TestGetDeploymentGroup_WrongKeyWouldFail(t *testing.T) {
 	var gotQuery url.Values
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -457,20 +493,23 @@ func TestGetDeploymentGroup_WrongKeyWouldFail(t *testing.T) {
 	if _, err := svc.GetDeploymentGroup(context.Background(), "proj", 3, true); err != nil {
 		t.Fatal(err)
 	}
-	// An assertion pinned to the old buggy plural key must NOT hold: the
-	// service never sets "expands".
+	// Assertions pinned to either old buggy key must NOT hold: the service
+	// never sets "expands" or unprefixed "expand".
 	if gotQuery.Get("expands") == "machines" {
 		t.Fatalf("query used buggy plural key: %q", gotQuery.Encode())
 	}
-	if gotQuery.Get("expand") != "machines" {
-		t.Errorf("expand query = %q, want %q", gotQuery.Get("expand"), "machines")
+	if gotQuery.Get("expand") == "machines" {
+		t.Fatalf("query used buggy unprefixed key: %q", gotQuery.Encode())
+	}
+	if gotQuery.Get("$expand") != "machines" {
+		t.Errorf("$expand query = %q, want %q", gotQuery.Get("$expand"), "machines")
 	}
 }
 
 func TestGetDeploymentGroup_NoExpandWhenNotRequested(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Has("expand") || q.Has("expands") {
+		if q.Has("$expand") || q.Has("expand") || q.Has("expands") {
 			t.Errorf("query = %q, want no expand param", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"id":3,"name":"dg-3"}`))
@@ -574,16 +613,23 @@ func TestListDeploymentGroupTargets_ForwardsPaging(t *testing.T) {
 		if q.Get("$top") != "50" || q.Get("continuationToken") != "tok-1" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":1,"tags":["web"]}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListDeploymentGroupTargets(context.Background(), "proj", 4, 50, "tok-1")
+	out, token, err := svc.ListDeploymentGroupTargets(context.Background(), "proj", 4, 50, "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != 1 || len(out[0].Tags) != 1 || out[0].Tags[0] != "web" {
 		t.Errorf("got %+v", out)
+	}
+	// The next-page token comes back on the response header, not the JSON
+	// body -- without capturing it, pagination silently truncates after the
+	// first page.
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -597,8 +643,15 @@ func TestListDeploymentGroupTargets_OmitsUnsetPaging(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListDeploymentGroupTargets(context.Background(), "proj", 4, 0, ""); err != nil {
+	out, token, err := svc.ListDeploymentGroupTargets(context.Background(), "proj", 4, 0, "")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(out) != 0 {
+		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty (no more pages)", token)
 	}
 }
 
@@ -608,7 +661,7 @@ func TestListDeploymentGroupTargets_Error(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListDeploymentGroupTargets(context.Background(), "proj", 4, 0, ""); err == nil {
+	if _, _, err := svc.ListDeploymentGroupTargets(context.Background(), "proj", 4, 0, ""); err == nil {
 		t.Fatal("expected error")
 	}
 }

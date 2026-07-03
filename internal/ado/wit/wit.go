@@ -65,10 +65,14 @@ type Comment struct {
 	CreatedDate string `json:"createdDate,omitempty"`
 }
 
-// commentList is the comments endpoint envelope.
+// commentList is the comments endpoint envelope. continuationToken (when
+// non-empty) means more comments exist beyond this page -- confirmed against
+// Microsoft's REST API docs, it comes back in the response body here, unlike
+// the header-based continuation used by several other list endpoints.
 type commentList struct {
-	TotalCount int       `json:"totalCount"`
-	Comments   []Comment `json:"comments"`
+	TotalCount        int       `json:"totalCount"`
+	Comments          []Comment `json:"comments"`
+	ContinuationToken string    `json:"continuationToken,omitempty"`
 }
 
 // WorkItemType describes a work item type (e.g. Bug, User Story).
@@ -108,14 +112,23 @@ type Tag struct {
 
 // DeletedWorkItem is an entry in the work item recycle bin.
 type DeletedWorkItem struct {
-	ID            int    `json:"id"`
-	Name          string `json:"name,omitempty"`
-	Project       string `json:"project,omitempty"`
-	Type          string `json:"type,omitempty"`
-	URL           string `json:"url,omitempty"`
-	DeletedBy     any    `json:"deletedBy,omitempty"`
-	DeletedDate   string `json:"deletedDate,omitempty"`
-	DeletedReason string `json:"deletedReason,omitempty"`
+	ID          int    `json:"id"`
+	Name        string `json:"name,omitempty"`
+	Project     string `json:"project,omitempty"`
+	Type        string `json:"type,omitempty"`
+	URL         string `json:"url,omitempty"`
+	DeletedBy   any    `json:"deletedBy,omitempty"`
+	DeletedDate string `json:"deletedDate,omitempty"`
+}
+
+// workItemDeleteShallowRef is the shallow {id, url} reference returned by
+// GET .../recyclebin with no "ids" query parameter (the
+// "Get Deleted Work Item Shallow References" operation) -- confirmed against
+// Microsoft's REST API docs, this variant never includes name/project/type/
+// deletedBy/deletedDate; those require a second call with "ids" set (the
+// "Get Deleted Work Items" operation, also a plain array).
+type workItemDeleteShallowRef struct {
+	ID int `json:"id"`
 }
 
 // batchRequest is a single entry in an Azure DevOps work item $batch call.
@@ -260,14 +273,34 @@ func (s *service) GetRevision(ctx context.Context, project string, id, revisionN
 	return &wi, nil
 }
 
-// ListDeletedWorkItems returns the work items in a project's recycle bin.
+// ListDeletedWorkItems returns the work items in a project's recycle bin,
+// with full detail (name, project, type, deletedBy, deletedDate).
+//
+// Azure DevOps splits this into two real operations, both plain JSON arrays
+// rather than {value,count} envelopes (confirmed against Microsoft's REST API
+// docs, including live example responses): GET recyclebin with no "ids"
+// returns only shallow {id,url} references, and the full detail requires a
+// second call to the same path with those IDs via "ids". This does both.
 func (s *service) ListDeletedWorkItems(ctx context.Context, project string) ([]DeletedWorkItem, error) {
-	var out client.List[DeletedWorkItem]
+	var refs []workItemDeleteShallowRef
 	path := fmt.Sprintf("/%s/_apis/wit/recyclebin", url.PathEscape(project))
-	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, nil, &refs); err != nil {
 		return nil, err
 	}
-	return out.Value, nil
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(refs))
+	for i, r := range refs {
+		ids[i] = strconv.Itoa(r.ID)
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	var out []DeletedWorkItem
+	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetDeletedWorkItem returns a single deleted work item from the recycle bin.
@@ -329,14 +362,25 @@ func (s *service) Query(ctx context.Context, project, wiql string, top int) (*Qu
 	return &res, nil
 }
 
-// ListComments returns the comments on a work item.
-func (s *service) ListComments(ctx context.Context, project string, id int) ([]Comment, error) {
+// ListComments returns a page of the comments on a work item, plus the
+// continuation token to fetch the next page (empty when there is none).
+// top optionally bounds the page size; continuationToken resumes a previous
+// call. Without paging, a work item with more comments than the server's
+// default page size would have older comments silently unreachable.
+func (s *service) ListComments(ctx context.Context, project string, id, top int, continuationToken string) ([]Comment, string, error) {
+	q := url.Values{}
+	if top > 0 {
+		q.Set("$top", strconv.Itoa(top))
+	}
+	if continuationToken != "" {
+		q.Set("continuationToken", continuationToken)
+	}
 	var out commentList
 	path := fmt.Sprintf("/%s/_apis/wit/workItems/%d/comments", url.PathEscape(project), id)
-	if err := s.c.Org.GetJSONVersion(ctx, path, nil, &out, "7.1-preview.4"); err != nil {
-		return nil, err
+	if err := s.c.Org.GetJSONVersion(ctx, path, q, &out, "7.1-preview.4"); err != nil {
+		return nil, "", err
 	}
-	return out.Comments, nil
+	return out.Comments, out.ContinuationToken, nil
 }
 
 // AddComment adds a comment to a work item.

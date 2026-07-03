@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: MIT
 
-// Package logs implements a local daily work-log journal, persisted to SQLite
-// (via GORM) under the user's application data directory.
+// Package notes implements a local engineering-note journal, persisted to
+// SQLite (via GORM) under the user's application data directory.
 //
-// Entries record what was worked on (date, summary, minutes, optional project
-// and work-item link). Claude reads them through the "logs" MCP toolset and
-// turns them into Azure DevOps work items (tickets) and 7pace time entries,
-// marking each entry as it is processed so work is not duplicated.
+// A Note captures an engineering session or event against a project,
+// environment, service, version, repo, branch, and set of users, with a real
+// time range (start/stop) rather than just a duration. Notes can be searched
+// and filtered by any of those dimensions or by free text, and the distinct
+// values already in use for each dimension can be listed (for suggesting
+// existing values rather than asking cold every time). A small key/value
+// Config table lives alongside notes for remembered defaults (e.g. the
+// project used most recently).
 //
-// The store is intentionally separate from server diagnostics: the server logs
-// operational messages to stderr (stdout is reserved for the MCP protocol),
-// while this package owns the user's persistent work journal.
-package logs
+// Notes can optionally be synced with 7pace Timetracker: pushing a note
+// sends its date/start/stop/summary as a 7pace worklog, and pulling imports
+// 7pace worklogs as notes. This sync is only registered when 7pace is
+// configured (see internal/sevenpace).
+//
+// The store is intentionally separate from server diagnostics: the server
+// logs operational messages to stderr (stdout is reserved for the MCP
+// protocol), while this package owns the user's persistent notes.
+package notes

@@ -71,13 +71,13 @@ make build        # produces ./bin/ado
 
 </details>
 
-Broad coverage of Azure DevOps: **267 tools across 34 toolsets** plus **7 workflow prompts** (surfaced as slash commands by MCP clients), spanning projects, work items, Git/pull requests, pipelines, releases, test plans, boards, artifacts, wiki, graph/identity, security, service hooks, dashboards, audit, distributed task (variable groups/environments/agent pools/deployment groups), service connections, branch policies, code/work-item/wiki search, process customization, member entitlement, notifications, extensions, TFVC, advanced security alerts, approvals & checks, identities, operations, profile, composite macros, statistics/surveys, favorites, delivery plans, a local **work-log journal**, and 7pace time tracking.
+Broad coverage of Azure DevOps: **274 tools across 34 toolsets** plus **7 workflow prompts** (surfaced as slash commands by MCP clients), spanning projects, work items, Git/pull requests, pipelines, releases, test plans, boards, artifacts, wiki, graph/identity, security, service hooks, dashboards, audit, distributed task (variable groups/environments/agent pools/deployment groups), service connections, branch policies, code/work-item/wiki search, process customization, member entitlement, notifications, extensions, TFVC, advanced security alerts, approvals & checks, identities, operations, profile, composite macros, statistics/surveys, favorites, delivery plans, a local **notes store**, and 7pace time tracking.
 
-A built-in workflow: keep a daily **work-log journal** (stored locally in SQLite under your config directory) and have Claude turn entries into Azure DevOps tickets and 7pace time entries. See the `logs` toolset and the `process_work_log` prompt.
+A built-in workflow: keep engineering **notes** (stored locally in SQLite under your config directory) tagged by project/env/service/version/repo/branch/users, with a real time range, free-text search, and discoverable dimension values. Notes can optionally sync with 7pace (push a note's date/start/stop/summary as a worklog, or pull worklogs in as notes). See the `notes` toolset and the `new_note` prompt.
 
 ## Features
 
-- **Azure DevOps, 7pace, and local logs**: the Azure DevOps REST API and 7pace Timetracker exposed as tools, plus an optional local **work-log journal** stored in SQLite (experimental).
+- **Azure DevOps, 7pace, and local notes**: the Azure DevOps REST API and 7pace Timetracker exposed as tools, plus an optional local **notes store** stored in SQLite (experimental).
 - **Typed tools with schemas**: every tool has an auto-generated JSON Schema for its input and output, inferred from Go structs, with per-field descriptions. Inputs are validated before a handler runs.
 - **Read-only switch**: `ADO_READONLY=true` hides every mutating tool, so the server can be safely pointed at production.
 - **Toolset filtering**: enable only the areas you need with `ADO_TOOLSETS` to keep the tool list focused.
@@ -98,7 +98,8 @@ All configuration is read from the environment.
 | `SEVENPACE_TOKEN`  |    no    | 7pace bearer token (*Settings → Reporting and API*). Enables 7pace tools.   |
 | `ADO_TOOLSETS`     |    no    | Comma-separated toolset names to enable, or `all` (default).                 |
 | `ADO_READONLY`     |    no    | Truthy (`1`, `true`, `yes`, `on`) to expose only read-only tools.            |
-| `ADO_MCP_HOME`     |    no    | Override the app directory (default: `<user config dir>/ado-mcp`, e.g. `~/.config/ado-mcp`). The work-log SQLite database lives in `data/` within it. |
+| `ADO_MCP_HOME`     |    no    | Override the app directory (default: `<user config dir>/ado-mcp`, e.g. `~/.config/ado-mcp`). The notes SQLite database lives in `data/` within it. |
+| `SEVENPACE_REST_BASE` |  no    | Full 7pace write-capable REST API base URL; overrides the URL derived from `SEVENPACE_ORG` (default `https://{org}.timehub.7pace.com/api/rest`). Only used by `sevenpace_create_worklog` and `notes_push_sevenpace`. |
 | `ADO_CACHE_TTL`    |    no    | How long GET responses are cached in memory, e.g. `1m`. `0` or `off` disables caching. Default: `30s`. Any write clears the cache immediately. |
 
 7pace is optional: its tools register only when `SEVENPACE_TOKEN` is set together with either `SEVENPACE_ORG` or `SEVENPACE_API_BASE`.
@@ -133,17 +134,17 @@ The repo ships a committed [`.mcp.json`](.mcp.json) that runs the server straigh
 ## CLI
 
 <details>
-<summary>The <code>ado</code> command tree (mcp, test, log)</summary>
+<summary>The <code>ado</code> command tree (mcp, test, note)</summary>
 
 `ado` is a small command tree (built on urfave/cli):
 
 - `ado mcp`: run the MCP server over stdio. This is what MCP clients (Claude Desktop/Code, Cursor) invoke.
 - `ado test`: verify connectivity and credentials against Azure DevOps (calls the profile endpoint and prints the authenticated user).
-- `ado log`: manage the local SQLite work-log journal. These commands do not require Azure DevOps credentials.
-  - `ado log add "<summary>" [--date YYYY-MM-DD] [--minutes|-m N] [--project|-p NAME] [--work-item|-w ID] [--activity|-a NAME] [--tags CSV]`: add an entry (summary is positional).
-  - `ado log list [--date] [--from] [--to] [--limit N] [--unlogged]`: list entries, newest first.
-  - `ado log update <id> [--summary|-s] [--date] [--minutes] [--project] [--work-item] [--activity] [--tags] [--ticket-created] [--hours-logged]`: update fields.
-  - `ado log delete <id>` (alias `rm`): delete an entry.
+- `ado note`: manage the local SQLite notes store. These commands do not require Azure DevOps credentials.
+  - `ado note add "<summary>" [--date YYYY-MM-DD] [--start RFC3339] [--stop RFC3339] [--body TEXT] [--project|-p NAME] [--env NAME] [--service NAME] [--version V] [--repo NAME] [--branch NAME] [--users CSV]`: add a note (summary is positional).
+  - `ado note list [--date] [--from] [--to] [--project] [--env] [--service] [--version] [--repo] [--branch] [--user] [--search] [--limit N]`: list notes, newest first.
+  - `ado note update <id> [--summary|-s] [--date] [--start] [--stop] [--body] [--project] [--env] [--service] [--version] [--repo] [--branch] [--users]`: update fields.
+  - `ado note delete <id>` (alias `rm`): delete a note.
 
 </details>
 
@@ -188,8 +189,8 @@ Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses
 | `stats`        | dev.azure.com  | surveys: contributors (repo/project/org), PR/work-item/build stats |
 | `favorites`    | dev.azure.com  | list/create/delete the caller's favorites (queries, dashboards, etc.) |
 | `deliveryplans` | dev.azure.com | list delivery plans and get a plan's metadata                   |
-| `logs`         | local (SQLite) | daily work-log journal: add/list/get/update/delete entries      |
-| `sevenpace`    | timehub.7pace  | worklogs, worklog↔work-item joins, work-item time rollups, budgets, raw OData query (read-only) |
+| `notes`        | local (SQLite) | engineering notes (project/env/service/version/repo/branch/users, time range): add/list/get/update/delete/summary, distinct-value listing, key/value config, optional 7pace push/pull |
+| `sevenpace`    | timehub.7pace  | worklogs, worklog↔work-item joins, work-item time rollups, budgets, raw OData query, plus a best-effort write endpoint for new worklogs |
 
 </details>
 
@@ -198,7 +199,7 @@ Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses
 Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[write]** mutate data and are hidden when `ADO_READONLY=true`.
 
 <details>
-<summary><strong>All 267 tools</strong></summary>
+<summary><strong>All 274 tools</strong></summary>
 
 ### core
 - `core_add_team_iteration` **[write]**: Assign an existing classification node (iteration) to a team. iterationID is the classification node's GUID, obtainable via wit_list_classification_nodes.
@@ -520,15 +521,22 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `deliveryplans_get`: Get a single delivery plan's metadata by ID.
 - `deliveryplans_list`: List the delivery plans defined in a project.
 
-### logs
-- `logs_add` **[write]**: Record a daily work-log (journal) entry: what you worked on, optional minutes, project, linked work item, and 7pace activity. Date defaults to today.
-- `logs_delete` **[write]**: Delete a work-log entry by ID.
-- `logs_get`: Get a single work-log entry by ID.
-- `logs_list`: List work-log entries, newest first. Filter by an exact date, a date range, or only entries whose hours have not yet been logged to 7pace.
-- `logs_summary`: Aggregate work-log entries over a date (or date range): total entries and minutes/hours, tickets created, hours logged, plus per-day and per-project breakdowns.
-- `logs_update` **[write]**: Update fields of a work-log entry, including marking that a ticket was created or hours were logged. Omitted fields are left unchanged.
+### notes
+- `notes_add` **[write]**: Record a new note: a session or event against a project, environment, service, version, repo, branch, and/or users, with a summary, optional body, and an optional start/stop time range. Date defaults to today.
+- `notes_delete` **[write]**: Delete a note by ID.
+- `notes_get`: Get a single note by ID.
+- `notes_get_config`: Get a stored notes config value by key (e.g. a remembered default like "default_project"). Returns an empty value if unset.
+- `notes_list`: List notes, newest first. Filter by an exact date or date range, by project/env/service/version/repo/branch/user, and/or by a free-text search over summary and body.
+- `notes_list_config`: List every stored notes config key/value pair.
+- `notes_list_values`: List the distinct values already used for one field (project, env, service, version, repo, branch, or users) across all notes, sorted alphabetically. Useful for suggesting existing values instead of asking cold.
+- `notes_pull_sevenpace` **[write]**: Fetch 7pace worklogs (optionally filtered with an OData $filter) and create one note per worklog (date/start/stop/summary). Only registered when 7pace is configured.
+- `notes_push_sevenpace` **[write]**: Send a note's date/start/stop/summary (only — not body, project, or other fields) to 7pace as a new worklog. The note must have both start and stop set. Only registered when 7pace is configured.
+- `notes_set_config` **[write]**: Set (creating or overwriting) a notes config key/value pair, e.g. to remember a default project or service for future notes.
+- `notes_summary`: Aggregate notes over a date (or date range): total notes and minutes/hours (from notes with both start and stop set), plus per-day and per-project breakdowns.
+- `notes_update` **[write]**: Update fields of a note. Omitted fields are left unchanged.
 
 ### sevenpace
+- `sevenpace_create_worklog` **[write]**: Create a new 7pace worklog (timestamp, length in seconds, comment, optional linked work item ID). Uses a separate, best-effort write API base (`SEVENPACE_REST_BASE`) since the integrated Reporting API is read-only; verify against a real account before relying on it.
 - `sevenpace_list_budgets`: List the configured 7pace budgets.
 - `sevenpace_list_work_items`: List work items with their rolled-up tracked time (the workItems entity). Supports an OData $filter.
 - `sevenpace_list_worklog_workitems`: List 7pace worklogs joined with their Azure DevOps work items (the workLogsWorkItems entity). Supports an OData $filter.
@@ -552,7 +560,7 @@ MCP has no dedicated "workflow" primitive, so multi-step flows are shipped two w
 | `sprint_status` | project, team | Current iteration scope, board state, items at risk |
 | `explore_repo` | project, repo | Branches, recent commits, structure, README summary |
 | `update_wiki_page` | project, wiki, path, topic | Draft/confirm content, then create or update a wiki page |
-| `process_work_log` | date, project | Turn daily work-log journal entries into ADO tickets and 7pace time entries |
+| `new_note` | summary | Interactively create a note, suggesting field defaults from past notes |
 | `log_my_day` | date, totalHours | List my active work items and log 7pace time against them |
 
 MCP clients surface these prompts as **slash commands** automatically (e.g. in Claude Code and Claude Desktop), so each is available as a slash command named after the prompt once the server is connected.
@@ -571,16 +579,17 @@ MCP clients surface these prompts as **slash commands** automatically (e.g. in C
 <summary>Project layout</summary>
 
 ```
-cmd/ado                entrypoint: a urfave/cli command tree (mcp, test, log)
+cmd/ado                entrypoint: a urfave/cli command tree (mcp, test, note)
 internal/config        environment configuration + validation
 internal/client        generic JSON REST client (auth, api-version, paging, error mapping)
 internal/server        MCP server wrapper, typed tool registration, read-only policy
 internal/ado           Azure DevOps connection (one REST client per service host)
 internal/ado/<area>    one package per service area: <area>.go (operations) + tools.go (tools)
 internal/sevenpace     7pace Timetracker integration
+internal/notes         local notes store (SQLite): notes + key/value config, optional 7pace sync
 ```
 
-The `mcp` subcommand loads config, registers the enabled toolsets, and serves over stdio; `test` checks credentials; `log` operates on the local work-log journal.
+The `mcp` subcommand loads config, registers the enabled toolsets, and serves over stdio; `test` checks credentials; `note` operates on the local notes store.
 
 Each service area follows the same shape: a `service` wrapping the shared REST clients exposes typed operations, and a `Register` function registers thin MCP tool handlers for them. Adding a new area is a matter of dropping in a package and listing it in `cmd/ado`.
 

@@ -36,7 +36,7 @@ Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses
 | `stats`        | dev.azure.com  | surveys: contributors (repo/project/org), PR/work-item/build stats |
 | `favorites`    | dev.azure.com  | list/create/delete the caller's favorites (queries, dashboards, etc.) |
 | `deliveryplans` | dev.azure.com | list delivery plans and get a plan's metadata                   |
-| `logs`         | local (SQLite) | daily work-log journal: add/list/get/update/delete entries      |
-| `sevenpace`    | timehub.7pace  | worklogs, worklog↔work-item joins, work-item time rollups, budgets, raw OData query (read-only) |
+| `notes`        | local (SQLite) | engineering notes (project/env/service/version/repo/branch/users, time range): add/list/get/update/delete/summary, distinct-value listing, key/value config, optional 7pace push/pull |
+| `sevenpace`    | timehub.7pace  | worklogs, worklog↔work-item joins, work-item time rollups, budgets, raw OData query, plus a best-effort write endpoint for new worklogs |
 
 See the full [Tools](tools.md) list for the individual tools in each toolset.

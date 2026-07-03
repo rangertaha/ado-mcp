@@ -2,7 +2,7 @@
 
 Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[write]** mutate data and are hidden when `ADO_READONLY=true`.
 
-All 267 tools:
+All 274 tools:
 
 ### core
 - `core_add_team_iteration` **[write]**: Assign an existing classification node (iteration) to a team. iterationID is the classification node's GUID, obtainable via wit_list_classification_nodes.
@@ -324,15 +324,22 @@ All 267 tools:
 - `deliveryplans_get`: Get a single delivery plan's metadata by ID.
 - `deliveryplans_list`: List the delivery plans defined in a project.
 
-### logs
-- `logs_add` **[write]**: Record a daily work-log (journal) entry: what you worked on, optional minutes, project, linked work item, and 7pace activity. Date defaults to today.
-- `logs_delete` **[write]**: Delete a work-log entry by ID.
-- `logs_get`: Get a single work-log entry by ID.
-- `logs_list`: List work-log entries, newest first. Filter by an exact date, a date range, or only entries whose hours have not yet been logged to 7pace.
-- `logs_summary`: Aggregate work-log entries over a date (or date range): total entries and minutes/hours, tickets created, hours logged, plus per-day and per-project breakdowns.
-- `logs_update` **[write]**: Update fields of a work-log entry, including marking that a ticket was created or hours were logged. Omitted fields are left unchanged.
+### notes
+- `notes_add` **[write]**: Record a new note: a session or event against a project, environment, service, version, repo, branch, and/or users, with a summary, optional body, and an optional start/stop time range. Date defaults to today.
+- `notes_delete` **[write]**: Delete a note by ID.
+- `notes_get`: Get a single note by ID.
+- `notes_get_config`: Get a stored notes config value by key (e.g. a remembered default like "default_project"). Returns an empty value if unset.
+- `notes_list`: List notes, newest first. Filter by an exact date or date range, by project/env/service/version/repo/branch/user, and/or by a free-text search over summary and body.
+- `notes_list_config`: List every stored notes config key/value pair.
+- `notes_list_values`: List the distinct values already used for one field (project, env, service, version, repo, branch, or users) across all notes, sorted alphabetically. Useful for suggesting existing values instead of asking cold.
+- `notes_pull_sevenpace` **[write]**: Fetch 7pace worklogs (optionally filtered with an OData $filter) and create one note per worklog (date/start/stop/summary). Only registered when 7pace is configured.
+- `notes_push_sevenpace` **[write]**: Send a note's date/start/stop/summary (only — not body, project, or other fields) to 7pace as a new worklog. The note must have both start and stop set. Only registered when 7pace is configured.
+- `notes_set_config` **[write]**: Set (creating or overwriting) a notes config key/value pair, e.g. to remember a default project or service for future notes.
+- `notes_summary`: Aggregate notes over a date (or date range): total notes and minutes/hours (from notes with both start and stop set), plus per-day and per-project breakdowns.
+- `notes_update` **[write]**: Update fields of a note. Omitted fields are left unchanged.
 
 ### sevenpace
+- `sevenpace_create_worklog` **[write]**: Create a new 7pace worklog (timestamp, length in seconds, comment, optional linked work item ID). Uses a separate, best-effort write API base (`SEVENPACE_REST_BASE`) since the integrated Reporting API is read-only; verify against a real account before relying on it.
 - `sevenpace_list_budgets`: List the configured 7pace budgets.
 - `sevenpace_list_work_items`: List work items with their rolled-up tracked time (the workItems entity). Supports an OData $filter.
 - `sevenpace_list_worklog_workitems`: List 7pace worklogs joined with their Azure DevOps work items (the workLogsWorkItems entity). Supports an OData $filter.

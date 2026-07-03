@@ -1,92 +1,59 @@
 // SPDX-License-Identifier: MIT
 
-package logs
+package notes
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	gormlogger "gorm.io/gorm/logger"
 )
 
 // dbFileName is the SQLite database file created within the data directory.
 const dbFileName = "ado-mcp.db"
 
-// DBPath returns the work-log database path within a data directory.
+// DBPath returns the notes database path within a data directory.
 func DBPath(dataDir string) string { return filepath.Join(dataDir, dbFileName) }
 
-// type Project struct {
-// 	ID    uint   `gorm:"primaryKey" json:"id"`
-// 	UID   string `json:"uid"` // unique identifier for the project
-// 	Name  string `json:"name"`
-// 	Alias string `json:"alias"` // short name or abbreviation
-// 	URL   string `json:"url"`   // product home page
-// }
-
-// type Service struct {
-// 	ID          uint   `gorm:"primaryKey" json:"id"`
-// 	Name        string `json:"name"`
-// 	Label       string `json:"label"`
-// 	Description string `json:"description"`
-
-// 	// Code
-// 	Repo    string `json:"repository"` // source code repository URL
-// 	Branch  string `json:"branch"`     // source code branch
-// 	Version string `json:"version"`
-// 	Build   string `json:"build"`
-// 	Commit  string `json:"commit"`
-
-// 	// Tags
-// 	Environment string `json:"environment"`
-// 	Hostname    string `json:"hostname"`
-// 	Project     string `json:"project"`
-
-// 	CreatedAt time.Time `json:"created"`
-// }
-
-// type Record struct {
-// 	ID      uint      `gorm:"primaryKey" json:"id"`
-// 	Start   time.Time `gorm:"index" json:"date"` // time
-// 	End     time.Time `json:"end"`               // time
-// 	Summary string    `json:"summary"`           // what was done.
-// 	Tasks   []Task    `gorm:"foreignKey:RecordID" json:"tasks"`
-// }
-
-// type Task struct {
-// 	ID          uint    `gorm:"primaryKey" json:"id"`
-// 	Timestamp   string  `gorm:"index" json:"timestamp"`
-// 	Description string  `json:"description"`
-// 	RecordID    uint    `json:"recordId"`
-// 	Service     Service `gorm:"foreignKey:ServiceID" json:"service"`
-// 	ServiceID   uint    `json:"serviceId"`
-// }
-
-// Entry is a single daily work-log entry: a note of what was worked on, which
-// Claude can turn into an Azure DevOps work item (ticket) and a 7pace time
-// entry. The TicketCreated/HoursLogged flags track that synchronization so the
-// same entry is not double-processed.
-type Entry struct {
-	ID      uint   `gorm:"primaryKey" json:"id"`
-	Date    string `gorm:"index" json:"date"` // work date, YYYY-MM-DD
-	Summary string `json:"summary"`           // what was done
-	Minutes int    `json:"minutes,omitempty"` // time spent, in minutes
-	Project string `json:"project,omitempty"` // Azure DevOps project
-	// WorkItemID links this entry to an Azure DevOps work item (0 if none yet).
-	WorkItemID    int       `json:"workItemId,omitempty"`
-	Activity      string    `json:"activity,omitempty"` // 7pace activity type
-	Tags          string    `json:"tags,omitempty"`
-	TicketCreated bool      `json:"ticketCreated"` // a work item was created from this entry
-	HoursLogged   bool      `json:"hoursLogged"`   // time was logged to 7pace for this entry
-	CreatedAt     time.Time `json:"createdAt"`
-
+// Note is a single engineering note: a session or event recorded against a
+// project, environment, service, version, repo, branch, and set of users,
+// with a real time range rather than just a duration.
+type Note struct {
+	ID      uint       `gorm:"primaryKey" json:"id"`
+	Date    string     `gorm:"index" json:"date"` // YYYY-MM-DD (defaults to today)
+	Start   *time.Time `gorm:"index" json:"start,omitempty"`
+	Stop    *time.Time `json:"stop,omitempty"`
+	Summary string     `json:"summary"` // short summary of the session
+	Body    string     `json:"body,omitempty"`
+	Project string     `gorm:"index" json:"project,omitempty"`
+	Env     string     `gorm:"index" json:"env,omitempty"`
+	Service string     `gorm:"index" json:"service,omitempty"`
+	Version string     `json:"version,omitempty"`
+	Repo    string     `gorm:"index" json:"repo,omitempty"`
+	Branch  string     `json:"branch,omitempty"`
+	// Users is a comma-separated list of user identities involved.
+	Users     string    `json:"users,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// Store is a GORM-backed SQLite store for daily work-log entries.
+// Config is a generic key/value settings store living alongside notes, for
+// remembered defaults (e.g. the project used most recently) so an
+// interactive note-entry flow can suggest "same as last time?" instead of
+// asking cold every time.
+type Config struct {
+	Key   string `gorm:"primaryKey" json:"key"`
+	Value string `json:"value"`
+}
+
+// Store is a GORM-backed SQLite store for notes and their config.
 type Store struct {
 	db *gorm.DB
 }
@@ -99,41 +66,48 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening database %s: %w", path, err)
 	}
-	if err := db.AutoMigrate(&Entry{}); err != nil {
+	if err := db.AutoMigrate(&Note{}, &Config{}); err != nil {
 		return nil, fmt.Errorf("migrating schema: %w", err)
 	}
 	return &Store{db: db}, nil
 }
 
-// Add inserts a new work-log entry and returns it (with its assigned ID).
-func (s *Store) Add(e *Entry) (*Entry, error) {
-	if err := s.db.Create(e).Error; err != nil {
+// Add inserts a new note and returns it (with its assigned ID).
+func (s *Store) Add(n *Note) (*Note, error) {
+	if err := s.db.Create(n).Error; err != nil {
 		return nil, err
 	}
-	return e, nil
+	return n, nil
 }
 
-// Get returns a single entry by ID.
-func (s *Store) Get(id uint) (*Entry, error) {
-	var e Entry
-	if err := s.db.First(&e, id).Error; err != nil {
+// Get returns a single note by ID.
+func (s *Store) Get(id uint) (*Note, error) {
+	var n Note
+	if err := s.db.First(&n, id).Error; err != nil {
 		return nil, err
 	}
-	return &e, nil
+	return &n, nil
 }
 
 // ListFilter scopes a List query. Empty fields are ignored.
 type ListFilter struct {
-	Date     string // exact work date, YYYY-MM-DD
-	From     string // inclusive lower bound, YYYY-MM-DD
-	To       string // inclusive upper bound, YYYY-MM-DD
-	Limit    int    // max rows (default 200)
-	Unlogged bool   // only entries not yet logged to 7pace
+	Date    string // exact date, YYYY-MM-DD
+	From    string // inclusive lower bound, YYYY-MM-DD
+	To      string // inclusive upper bound, YYYY-MM-DD
+	Project string
+	Env     string
+	Service string
+	Version string
+	Repo    string
+	Branch  string
+	User    string // matches within the comma-separated Users list
+	Search  string // substring match over summary or body
+	Limit   int    // max rows (default 200)
 }
 
 // scope applies a ListFilter's where-clauses to a query.
 func (s *Store) scope(f ListFilter) *gorm.DB {
-	q := s.db.Model(&Entry{})
+	q := s.db.Model(&Note{})
 	if f.Date != "" {
 		q = q.Where("date = ?", f.Date)
 	}
@@ -143,46 +117,112 @@ func (s *Store) scope(f ListFilter) *gorm.DB {
 	if f.To != "" {
 		q = q.Where("date <= ?", f.To)
 	}
-	if f.Unlogged {
-		q = q.Where("hours_logged = ?", false)
+	if f.Project != "" {
+		q = q.Where("project = ?", f.Project)
+	}
+	if f.Env != "" {
+		q = q.Where("env = ?", f.Env)
+	}
+	if f.Service != "" {
+		q = q.Where("service = ?", f.Service)
+	}
+	if f.Version != "" {
+		q = q.Where("version = ?", f.Version)
+	}
+	if f.Repo != "" {
+		q = q.Where("repo = ?", f.Repo)
+	}
+	if f.Branch != "" {
+		q = q.Where("branch = ?", f.Branch)
+	}
+	if f.User != "" {
+		q = q.Where("users LIKE ?", "%"+f.User+"%")
+	}
+	if f.Search != "" {
+		like := "%" + f.Search + "%"
+		q = q.Where("summary LIKE ? OR body LIKE ?", like, like)
 	}
 	return q
 }
 
-// List returns work-log entries matching the filter, newest date first.
-func (s *Store) List(f ListFilter) ([]Entry, error) {
+// List returns notes matching the filter, newest date first.
+func (s *Store) List(f ListFilter) ([]Note, error) {
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 200
 	}
-	var out []Entry
+	var out []Note
 	if err := s.scope(f).Order("date desc, id desc").Limit(limit).Find(&out).Error; err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
+// valueColumns maps the field names accepted by ListValues to their
+// underlying column names.
+var valueColumns = map[string]string{
+	"project": "project",
+	"env":     "env",
+	"service": "service",
+	"version": "version",
+	"repo":    "repo",
+	"branch":  "branch",
+	"users":   "users",
+}
+
+// ListValues returns the distinct, sorted values already used for the given
+// field across all notes (empty values excluded). field must be one of
+// "project", "env", "service", "version", "repo", "branch", "users". Since
+// Users stores a comma-separated list, its values are split before deduping.
+func (s *Store) ListValues(field string) ([]string, error) {
+	col, ok := valueColumns[field]
+	if !ok {
+		return nil, fmt.Errorf("unknown field %q", field)
+	}
+	var raw []string
+	if err := s.db.Model(&Note{}).
+		Distinct(col).
+		Where(col+" != ?", "").
+		Order(col).
+		Pluck(col, &raw).Error; err != nil {
+		return nil, err
+	}
+	if field != "users" {
+		return raw, nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, csv := range raw {
+		for _, u := range strings.Split(csv, ",") {
+			if u = strings.TrimSpace(u); u != "" && !seen[u] {
+				seen[u] = true
+				out = append(out, u)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // Bucket is an aggregated total for a date or project.
 type Bucket struct {
 	Key     string `json:"key" jsonschema:"the date or project this total is for"`
-	Entries int    `json:"entries" jsonschema:"number of entries"`
-	Minutes int    `json:"minutes" jsonschema:"total minutes"`
+	Notes   int    `json:"notes" jsonschema:"number of notes"`
+	Minutes int    `json:"minutes" jsonschema:"total minutes (from notes with both start and stop set)"`
 }
 
-// Summary aggregates work-log entries over a date range.
+// Summary aggregates notes over a date range.
 type Summary struct {
-	Entries        int      `json:"entries" jsonschema:"total entries"`
-	TotalMinutes   int      `json:"totalMinutes" jsonschema:"total minutes across entries"`
-	TotalHours     float64  `json:"totalHours" jsonschema:"total hours (minutes / 60)"`
-	TicketsCreated int      `json:"ticketsCreated" jsonschema:"entries with a ticket created"`
-	HoursLogged    int      `json:"hoursLogged" jsonschema:"entries whose hours are logged to 7pace"`
-	ByDate         []Bucket `json:"byDate" jsonschema:"per-day totals, newest first"`
-	ByProject      []Bucket `json:"byProject" jsonschema:"per-project totals, most minutes first"`
+	Notes        int      `json:"notes" jsonschema:"total notes"`
+	TotalMinutes int      `json:"totalMinutes" jsonschema:"total minutes across notes with both start and stop set"`
+	TotalHours   float64  `json:"totalHours" jsonschema:"total hours (minutes / 60)"`
+	ByDate       []Bucket `json:"byDate" jsonschema:"per-day totals, newest first"`
+	ByProject    []Bucket `json:"byProject" jsonschema:"per-project totals, most minutes first"`
 }
 
-// Summarize aggregates entries matching the filter by day and by project.
+// Summarize aggregates notes matching the filter by day and by project.
 func (s *Store) Summarize(f ListFilter) (*Summary, error) {
-	var entries []Entry
+	var entries []Note
 	if err := s.scope(f).Order("date desc").Find(&entries).Error; err != nil {
 		return nil, err
 	}
@@ -193,14 +233,13 @@ func (s *Store) Summarize(f ListFilter) (*Summary, error) {
 	projects := map[string]*Bucket{}
 
 	for _, e := range entries {
-		sum.Entries++
-		sum.TotalMinutes += e.Minutes
-		if e.TicketCreated {
-			sum.TicketsCreated++
+		minutes := 0
+		if e.Start != nil && e.Stop != nil {
+			minutes = int(e.Stop.Sub(*e.Start).Minutes())
 		}
-		if e.HoursLogged {
-			sum.HoursLogged++
-		}
+
+		sum.Notes++
+		sum.TotalMinutes += minutes
 
 		d := dates[e.Date]
 		if d == nil {
@@ -208,8 +247,8 @@ func (s *Store) Summarize(f ListFilter) (*Summary, error) {
 			dates[e.Date] = d
 			dateOrder = append(dateOrder, e.Date) // entries are date-desc ordered
 		}
-		d.Entries++
-		d.Minutes += e.Minutes
+		d.Notes++
+		d.Minutes += minutes
 
 		pkey := e.Project
 		if pkey == "" {
@@ -220,8 +259,8 @@ func (s *Store) Summarize(f ListFilter) (*Summary, error) {
 			p = &Bucket{Key: pkey}
 			projects[pkey] = p
 		}
-		p.Entries++
-		p.Minutes += e.Minutes
+		p.Notes++
+		p.Minutes += minutes
 	}
 	sum.TotalHours = float64(sum.TotalMinutes) / 60
 
@@ -240,22 +279,22 @@ func (s *Store) Summarize(f ListFilter) (*Summary, error) {
 	return sum, nil
 }
 
-// Update applies non-empty fields from changes to the entry with the given ID
-// and returns the updated entry. Booleans are always applied.
-func (s *Store) Update(id uint, changes map[string]any) (*Entry, error) {
+// Update applies non-empty fields from changes to the note with the given ID
+// and returns the updated note.
+func (s *Store) Update(id uint, changes map[string]any) (*Note, error) {
 	if len(changes) > 0 {
-		if err := s.db.Model(&Entry{}).Where("id = ?", id).Updates(changes).Error; err != nil {
+		if err := s.db.Model(&Note{}).Where("id = ?", id).Updates(changes).Error; err != nil {
 			return nil, err
 		}
 	}
 	return s.Get(id)
 }
 
-// Delete removes an entry by ID. It returns gorm.ErrRecordNotFound when no entry
-// has that ID, so callers don't report a successful delete for a row that never
-// existed (GORM itself treats a zero-row delete as success).
+// Delete removes a note by ID. It returns gorm.ErrRecordNotFound when no note
+// has that ID, so callers don't report a successful delete for a row that
+// never existed (GORM itself treats a zero-row delete as success).
 func (s *Store) Delete(id uint) error {
-	res := s.db.Delete(&Entry{}, id)
+	res := s.db.Delete(&Note{}, id)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -263,6 +302,38 @@ func (s *Store) Delete(id uint) error {
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+// GetConfig returns a config value by key, or "" if unset.
+func (s *Store) GetConfig(key string) (string, error) {
+	var c Config
+	err := s.db.First(&c, "key = ?", key).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.Value, nil
+}
+
+// SetConfig sets (creating or overwriting) a config value. Uses an explicit
+// upsert (not Save, which would only UPDATE since Key is a non-zero primary
+// key and would silently affect zero rows for a key that doesn't exist yet).
+func (s *Store) SetConfig(key, value string) error {
+	return s.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"value"}),
+	}).Create(&Config{Key: key, Value: value}).Error
+}
+
+// ListConfig returns every config key/value pair.
+func (s *Store) ListConfig() ([]Config, error) {
+	var out []Config
+	if err := s.db.Order("key").Find(&out).Error; err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Close closes the underlying database connection.

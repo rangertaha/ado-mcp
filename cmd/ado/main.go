@@ -2,7 +2,7 @@
 
 // Command ado is the Azure DevOps command-line tool. It runs the Model Context
 // Protocol server (`ado mcp`), checks connectivity (`ado test`), and manages the
-// local work-log journal (`ado log ...`).
+// local notes store (`ado note ...`).
 //
 // Azure DevOps configuration is read from the environment (see package config).
 // The `mcp` command communicates over stdio, the transport expected by MCP
@@ -28,7 +28,7 @@ import (
 	"github.com/rangertaha/ado-mcp/internal/ado/profile"
 	"github.com/rangertaha/ado-mcp/internal/app"
 	"github.com/rangertaha/ado-mcp/internal/config"
-	"github.com/rangertaha/ado-mcp/internal/logs"
+	"github.com/rangertaha/ado-mcp/internal/notes"
 )
 
 func main() {
@@ -42,7 +42,7 @@ func main() {
 		Commands: []*cli.Command{
 			mcpCommand(),
 			testCommand(),
-			logCommand(),
+			noteCommand(),
 		},
 		// Print errors ourselves (once) so the MCP stdio stream is never touched.
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
@@ -134,42 +134,61 @@ func testCommand() *cli.Command {
 	}
 }
 
-// logCommand groups the local work-log journal subcommands.
-func logCommand() *cli.Command {
+// noteCommand groups the local notes store subcommands.
+func noteCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "log",
-		Usage: "Manage the local work-log journal",
+		Name:  "note",
+		Usage: "Manage the local notes store",
 		Commands: []*cli.Command{
-			logAddCommand(),
-			logListCommand(),
-			logUpdateCommand(),
-			logDeleteCommand(),
+			noteAddCommand(),
+			noteListCommand(),
+			noteUpdateCommand(),
+			noteDeleteCommand(),
 		},
 	}
 }
 
-func logAddCommand() *cli.Command {
+// noteDimensionFlags are the tag-like fields shared by add/update.
+func noteDimensionFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.StringFlag{Name: "start", Usage: "session start, RFC3339 (e.g. 2026-06-29T09:00:00Z)"},
+		&cli.StringFlag{Name: "stop", Usage: "session stop, RFC3339"},
+		&cli.StringFlag{Name: "body", Usage: "full note body"},
+		&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Usage: "project"},
+		&cli.StringFlag{Name: "env", Usage: "environment"},
+		&cli.StringFlag{Name: "service", Usage: "service"},
+		&cli.StringFlag{Name: "version", Usage: "version"},
+		&cli.StringFlag{Name: "repo", Usage: "repository"},
+		&cli.StringFlag{Name: "branch", Usage: "branch"},
+		&cli.StringFlag{Name: "users", Usage: "comma-separated identities"},
+	}
+}
+
+func noteAddCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "add",
-		Usage:     "Add a work-log entry",
+		Usage:     "Add a note",
 		ArgsUsage: "<summary...>",
-		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "date", Usage: "work date, YYYY-MM-DD (default today)"},
-			&cli.IntFlag{Name: "minutes", Aliases: []string{"m"}, Usage: "time spent, in minutes"},
-			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Usage: "Azure DevOps project"},
-			&cli.IntFlag{Name: "work-item", Aliases: []string{"w"}, Usage: "linked work item ID"},
-			&cli.StringFlag{Name: "activity", Aliases: []string{"a"}, Usage: "7pace activity type"},
-			&cli.StringFlag{Name: "tags", Usage: "comma-separated tags"},
-		},
+		Flags: append([]cli.Flag{
+			&cli.StringFlag{Name: "date", Usage: "note date, YYYY-MM-DD (default today)"},
+		}, noteDimensionFlags()...),
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			summary := strings.TrimSpace(strings.Join(cmd.Args().Slice(), " "))
 			if summary == "" {
-				return fmt.Errorf(`a summary is required, e.g. ado log add "fixed the deploy pipeline"`)
+				return fmt.Errorf(`a summary is required, e.g. ado note add "fixed the deploy pipeline"`)
 			}
 			date := cmd.String("date")
 			if date == "" {
 				date = time.Now().Format("2006-01-02")
 			}
+			start, err := parseNoteTime(cmd.String("start"))
+			if err != nil {
+				return err
+			}
+			stop, err := parseNoteTime(cmd.String("stop"))
+			if err != nil {
+				return err
+			}
 
 			store, closeStore, err := openStore()
 			if err != nil {
@@ -177,34 +196,46 @@ func logAddCommand() *cli.Command {
 			}
 			defer closeStore()
 
-			e, err := store.Add(&logs.Entry{
-				Date:       date,
-				Summary:    summary,
-				Minutes:    cmd.Int("minutes"),
-				Project:    cmd.String("project"),
-				WorkItemID: cmd.Int("work-item"),
-				Activity:   cmd.String("activity"),
-				Tags:       cmd.String("tags"),
+			n, err := store.Add(&notes.Note{
+				Date:    date,
+				Start:   start,
+				Stop:    stop,
+				Summary: summary,
+				Body:    cmd.String("body"),
+				Project: cmd.String("project"),
+				Env:     cmd.String("env"),
+				Service: cmd.String("service"),
+				Version: cmd.String("version"),
+				Repo:    cmd.String("repo"),
+				Branch:  cmd.String("branch"),
+				Users:   cmd.String("users"),
 			})
 			if err != nil {
 				return err
 			}
-			fmt.Printf("added #%d  %s  %s\n", e.ID, e.Date, e.Summary)
+			fmt.Printf("added #%d  %s  %s\n", n.ID, n.Date, n.Summary)
 			return nil
 		},
 	}
 }
 
-func logListCommand() *cli.Command {
+func noteListCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "list",
-		Usage: "List work-log entries (newest first)",
+		Usage: "List notes (newest first)",
 		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "date", Usage: "exact work date, YYYY-MM-DD"},
+			&cli.StringFlag{Name: "date", Usage: "exact note date, YYYY-MM-DD"},
 			&cli.StringFlag{Name: "from", Usage: "inclusive lower bound, YYYY-MM-DD"},
 			&cli.StringFlag{Name: "to", Usage: "inclusive upper bound, YYYY-MM-DD"},
+			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Usage: "filter by project"},
+			&cli.StringFlag{Name: "env", Usage: "filter by environment"},
+			&cli.StringFlag{Name: "service", Usage: "filter by service"},
+			&cli.StringFlag{Name: "version", Usage: "filter by version"},
+			&cli.StringFlag{Name: "repo", Usage: "filter by repository"},
+			&cli.StringFlag{Name: "branch", Usage: "filter by branch"},
+			&cli.StringFlag{Name: "user", Usage: "filter by user"},
+			&cli.StringFlag{Name: "search", Usage: "free-text search over summary/body"},
 			&cli.IntFlag{Name: "limit", Value: 200, Usage: "maximum rows to return"},
-			&cli.BoolFlag{Name: "unlogged", Usage: "only entries not yet logged to 7pace"},
 		},
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			store, closeStore, err := openStore()
@@ -213,50 +244,48 @@ func logListCommand() *cli.Command {
 			}
 			defer closeStore()
 
-			entries, err := store.List(logs.ListFilter{
-				Date:     cmd.String("date"),
-				From:     cmd.String("from"),
-				To:       cmd.String("to"),
-				Limit:    cmd.Int("limit"),
-				Unlogged: cmd.Bool("unlogged"),
+			list, err := store.List(notes.ListFilter{
+				Date:    cmd.String("date"),
+				From:    cmd.String("from"),
+				To:      cmd.String("to"),
+				Project: cmd.String("project"),
+				Env:     cmd.String("env"),
+				Service: cmd.String("service"),
+				Version: cmd.String("version"),
+				Repo:    cmd.String("repo"),
+				Branch:  cmd.String("branch"),
+				User:    cmd.String("user"),
+				Search:  cmd.String("search"),
+				Limit:   cmd.Int("limit"),
 			})
 			if err != nil {
 				return err
 			}
-			if len(entries) == 0 {
-				fmt.Println("no entries")
+			if len(list) == 0 {
+				fmt.Println("no notes")
 				return nil
 			}
-			for _, e := range entries {
-				project := e.Project
+			for _, n := range list {
+				project := n.Project
 				if project == "" {
 					project = "-"
 				}
-				flags := dash(e.TicketCreated, "T") + dash(e.HoursLogged, "H")
-				fmt.Printf("#%-4d %s  %4dm  %-14s [%s]  %s\n",
-					e.ID, e.Date, e.Minutes, project, flags, e.Summary)
+				fmt.Printf("#%-4d %s  %-14s  %s\n", n.ID, n.Date, project, n.Summary)
 			}
 			return nil
 		},
 	}
 }
 
-func logUpdateCommand() *cli.Command {
+func noteUpdateCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "update",
-		Usage:     "Update fields of a work-log entry",
+		Usage:     "Update fields of a note",
 		ArgsUsage: "<id>",
-		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "summary", Aliases: []string{"s"}, Usage: "what you worked on"},
-			&cli.StringFlag{Name: "date", Usage: "work date, YYYY-MM-DD"},
-			&cli.IntFlag{Name: "minutes", Aliases: []string{"m"}, Usage: "time spent, in minutes"},
-			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Usage: "Azure DevOps project"},
-			&cli.IntFlag{Name: "work-item", Aliases: []string{"w"}, Usage: "linked work item ID"},
-			&cli.StringFlag{Name: "activity", Aliases: []string{"a"}, Usage: "7pace activity type"},
-			&cli.StringFlag{Name: "tags", Usage: "comma-separated tags"},
-			&cli.BoolFlag{Name: "ticket-created", Usage: "mark that a work item was created"},
-			&cli.BoolFlag{Name: "hours-logged", Usage: "mark that hours were logged to 7pace"},
-		},
+		Flags: append([]cli.Flag{
+			&cli.StringFlag{Name: "summary", Aliases: []string{"s"}, Usage: "short summary"},
+			&cli.StringFlag{Name: "date", Usage: "note date, YYYY-MM-DD"},
+		}, noteDimensionFlags()...),
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			id, err := parseID(cmd.Args().First())
 			if err != nil {
@@ -270,29 +299,46 @@ func logUpdateCommand() *cli.Command {
 			if cmd.IsSet("date") {
 				changes["date"] = cmd.String("date")
 			}
-			if cmd.IsSet("minutes") {
-				changes["minutes"] = cmd.Int("minutes")
+			if cmd.IsSet("start") {
+				start, err := parseNoteTime(cmd.String("start"))
+				if err != nil {
+					return err
+				}
+				changes["start"] = start
+			}
+			if cmd.IsSet("stop") {
+				stop, err := parseNoteTime(cmd.String("stop"))
+				if err != nil {
+					return err
+				}
+				changes["stop"] = stop
+			}
+			if cmd.IsSet("body") {
+				changes["body"] = cmd.String("body")
 			}
 			if cmd.IsSet("project") {
 				changes["project"] = cmd.String("project")
 			}
-			if cmd.IsSet("work-item") {
-				changes["work_item_id"] = cmd.Int("work-item")
+			if cmd.IsSet("env") {
+				changes["env"] = cmd.String("env")
 			}
-			if cmd.IsSet("activity") {
-				changes["activity"] = cmd.String("activity")
+			if cmd.IsSet("service") {
+				changes["service"] = cmd.String("service")
 			}
-			if cmd.IsSet("tags") {
-				changes["tags"] = cmd.String("tags")
+			if cmd.IsSet("version") {
+				changes["version"] = cmd.String("version")
 			}
-			if cmd.IsSet("ticket-created") {
-				changes["ticket_created"] = cmd.Bool("ticket-created")
+			if cmd.IsSet("repo") {
+				changes["repo"] = cmd.String("repo")
 			}
-			if cmd.IsSet("hours-logged") {
-				changes["hours_logged"] = cmd.Bool("hours-logged")
+			if cmd.IsSet("branch") {
+				changes["branch"] = cmd.String("branch")
+			}
+			if cmd.IsSet("users") {
+				changes["users"] = cmd.String("users")
 			}
 			if len(changes) == 0 {
-				return fmt.Errorf("nothing to update; pass at least one field flag (see ado log update --help)")
+				return fmt.Errorf("nothing to update; pass at least one field flag (see ado note update --help)")
 			}
 
 			store, closeStore, err := openStore()
@@ -301,21 +347,21 @@ func logUpdateCommand() *cli.Command {
 			}
 			defer closeStore()
 
-			e, err := store.Update(id, changes)
+			n, err := store.Update(id, changes)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("updated #%d  %s  %s\n", e.ID, e.Date, e.Summary)
+			fmt.Printf("updated #%d  %s  %s\n", n.ID, n.Date, n.Summary)
 			return nil
 		},
 	}
 }
 
-func logDeleteCommand() *cli.Command {
+func noteDeleteCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "delete",
 		Aliases:   []string{"rm"},
-		Usage:     "Delete a work-log entry",
+		Usage:     "Delete a note",
 		ArgsUsage: "<id>",
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			id, err := parseID(cmd.Args().First())
@@ -337,9 +383,9 @@ func logDeleteCommand() *cli.Command {
 	}
 }
 
-// openStore resolves the local data directory and opens the work-log journal.
+// openStore resolves the local data directory and opens the notes store.
 // It does not require Azure DevOps credentials.
-func openStore() (*logs.Store, func(), error) {
+func openStore() (*notes.Store, func(), error) {
 	_, data, err := config.Dirs()
 	if err != nil {
 		return nil, nil, err
@@ -351,22 +397,27 @@ func openStore() (*logs.Store, func(), error) {
 	return store, func() { _ = store.Close() }, nil
 }
 
-// parseID parses a positional work-log entry ID.
+// parseID parses a positional note ID.
 func parseID(s string) (uint, error) {
 	if strings.TrimSpace(s) == "" {
-		return 0, fmt.Errorf("an entry ID is required, e.g. ado log delete 12")
+		return 0, fmt.Errorf("a note ID is required, e.g. ado note delete 12")
 	}
 	n, err := strconv.ParseUint(s, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("invalid entry ID %q", s)
+		return 0, fmt.Errorf("invalid note ID %q", s)
 	}
 	return uint(n), nil
 }
 
-// dash returns the marker when set, else "-".
-func dash(set bool, marker string) string {
-	if set {
-		return marker
+// parseNoteTime parses an RFC3339 timestamp flag value, returning nil for an
+// empty string.
+func parseNoteTime(s string) (*time.Time, error) {
+	if strings.TrimSpace(s) == "" {
+		return nil, nil
 	}
-	return "-"
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil, fmt.Errorf("invalid time %q, want RFC3339 (e.g. 2026-06-29T09:00:00Z): %w", s, err)
+	}
+	return &t, nil
 }

@@ -124,31 +124,30 @@ Steps:
 	)
 
 	s.AddPrompt(
-		"process_work_log",
-		"Turn my daily work-log entries into Azure DevOps tickets and 7pace time entries.",
+		"new_note",
+		"Interactively create a note, asking for each field and suggesting defaults from past notes.",
 		[]server.PromptArg{
-			{Name: "date", Description: "work date YYYY-MM-DD to process (defaults to today)", Required: false},
-			{Name: "project", Description: "Azure DevOps project for new tickets", Required: false},
+			{Name: "summary", Description: "short summary of the note (ask me if omitted)", Required: false},
 		},
 		func(a map[string]string) string {
-			date := a["date"]
-			if date == "" {
-				date = "today"
+			summary := a["summary"]
+			step1 := "1. Ask me for a short summary of the note."
+			if summary != "" {
+				step1 = fmt.Sprintf("1. Use %q as the summary.", summary)
 			}
-			proj := a["project"]
-			if proj == "" {
-				proj = "the entry's project (ask me if missing)"
-			}
-			return fmt.Sprintf(`Process my work-log entries for %s into Azure DevOps and 7pace.
-
-Steps:
-1. Call logs_list (date=%q if a real date, otherwise today; unlogged=true) to load entries not yet logged.
-2. For each entry, summarize it and propose an action:
-   - If it has no linked work item (workItemId is 0), offer to create a ticket in %s via wit_create_work_item (or macro_create_bug for bugs), using the entry's summary.
-   - If it has minutes and hours are not yet logged, offer to record time via sevenpace_create_worklog against the linked work item (lengthSeconds = minutes*60, timestamp on the entry's date).
-3. On my confirmation for each entry, perform the actions, then call logs_update to set workItemId, ticketCreated=true, and/or hoursLogged=true so it is not processed again.
-4. Finish with a short summary of tickets created and hours logged.`,
-				date, date, proj)
+			return strings.Join([]string{
+				"Walk me through creating a new note, one field at a time, suggesting sensible defaults instead of asking cold.",
+				"",
+				"Steps:",
+				step1,
+				"2. Ask for the date (default: today) and, optionally, start/stop times (RFC3339) if this note covers a specific session.",
+				"3. Ask if I want to add a longer body (Markdown); skip if not.",
+				`4. For each of project, env, service, version, repo, and branch: call notes_list_values (field=<name>) to show existing values I can pick from or override, and call notes_get_config (key="default_<name>") to suggest a remembered default. Ask me to confirm or change it.`,
+				"5. Ask for users involved (comma-separated), suggesting values from notes_list_values (field=\"users\").",
+				"6. Call notes_add with the gathered fields.",
+				`7. Ask if any of project/env/service/version/repo/branch should become the new remembered default; if so, call notes_set_config (key="default_<name>", value=<chosen value>).`,
+				"8. Confirm the created note's ID and summary.",
+			}, "\n")
 		},
 	)
 

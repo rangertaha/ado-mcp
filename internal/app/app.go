@@ -44,14 +44,14 @@ import (
 	"github.com/rangertaha/ado-mcp/internal/ado/wit"
 	"github.com/rangertaha/ado-mcp/internal/client"
 	"github.com/rangertaha/ado-mcp/internal/config"
-	"github.com/rangertaha/ado-mcp/internal/logs"
+	"github.com/rangertaha/ado-mcp/internal/notes"
 	"github.com/rangertaha/ado-mcp/internal/prompts"
 	"github.com/rangertaha/ado-mcp/internal/server"
 	"github.com/rangertaha/ado-mcp/internal/sevenpace"
 )
 
 // Assemble builds the fully-configured server (all enabled toolsets, 7pace,
-// the work-log journal, and prompts) and returns it with a cleanup function.
+// the notes store, and prompts) and returns it with a cleanup function.
 // version is reported to clients.
 func Assemble(cfg *config.Config, version string) (*server.Server, func(), error) {
 	clients, err := ado.NewClients(cfg.OrgURL, cfg.PAT, client.WithCacheTTL(cfg.CacheTTL))
@@ -68,9 +68,12 @@ func Assemble(cfg *config.Config, version string) (*server.Server, func(), error
 		}
 	}
 
-	// 7pace is registered only when configured and enabled.
+	// 7pace is registered only when configured and enabled. The client is
+	// also handed to the notes toolset (nil when not configured) so notes
+	// can optionally sync with 7pace.
+	var sp *sevenpace.Client
 	if cfg.SevenPaceEnabled() && cfg.ToolsetEnabled(sevenpace.Name) {
-		sp, err := sevenpace.NewClient(cfg.SevenPaceBaseURL(), cfg.SevenPaceToken, client.WithCacheTTL(cfg.CacheTTL))
+		sp, err = sevenpace.NewClient(cfg.SevenPaceBaseURL(), cfg.SevenPaceRestBaseURL(), cfg.SevenPaceToken, client.WithCacheTTL(cfg.CacheTTL))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -80,15 +83,15 @@ func Assemble(cfg *config.Config, version string) (*server.Server, func(), error
 	// Diagnostics go to stderr; stdout is reserved for the MCP protocol.
 	log.SetOutput(os.Stderr)
 
-	// Open the local work-log journal (SQLite, under the user's app data dir)
+	// Open the local notes store (SQLite, under the user's app data dir)
 	// and register its toolset. Failure is non-fatal.
 	cleanup := func() {}
-	if cfg.ToolsetEnabled(logs.Name) {
+	if cfg.ToolsetEnabled(notes.Name) {
 		if store, err := OpenJournal(cfg); err != nil {
-			log.Printf("ado-mcp: opening work-log journal failed: %v; journal disabled", err)
+			log.Printf("ado-mcp: opening notes store failed: %v; notes disabled", err)
 		} else {
 			cleanup = func() { _ = store.Close() }
-			logs.RegisterTools(srv, store)
+			notes.RegisterTools(srv, store, sp)
 		}
 	}
 
@@ -98,14 +101,14 @@ func Assemble(cfg *config.Config, version string) (*server.Server, func(), error
 	return srv, cleanup, nil
 }
 
-// OpenJournal ensures the data directory exists and opens the local work-log
-// journal. It is shared by the assembled server and the `ado log` CLI commands
-// so both open the journal the same way.
-func OpenJournal(cfg *config.Config) (*logs.Store, error) {
+// OpenJournal ensures the data directory exists and opens the local notes
+// store. It is shared by the assembled server and the `ado note` CLI commands
+// so both open the store the same way.
+func OpenJournal(cfg *config.Config) (*notes.Store, error) {
 	if err := cfg.EnsureDirs(); err != nil {
 		return nil, err
 	}
-	return logs.Open(logs.DBPath(cfg.DataDir))
+	return notes.Open(notes.DBPath(cfg.DataDir))
 }
 
 // toolsets returns every Azure DevOps toolset registrar, in registration order.

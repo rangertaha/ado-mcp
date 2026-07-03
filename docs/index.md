@@ -4,9 +4,9 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, written in Go, that exposes the **Azure DevOps** REST API (plus **7pace Timetracker**) as tools an LLM client (Claude Desktop/Code, Cursor, and others) can call.
 
-It aims for broad coverage of Azure DevOps: **267 tools across 34 toolsets**, plus **7 workflow prompts** (surfaced as slash commands by MCP clients), spanning projects, work items, Git/pull requests, pipelines, releases, test plans, boards, artifacts, wiki, graph/identity, security, service hooks, dashboards, audit, distributed task (variable groups/environments/agent pools/deployment groups), service connections, branch policies, code/work-item/wiki search, process customization, member entitlement, notifications, extensions, TFVC, advanced security alerts, approvals and checks, identities, operations, profile, composite macros, statistics/surveys, favorites, delivery plans, a local **work-log journal**, and 7pace time tracking.
+It aims for broad coverage of Azure DevOps: **274 tools across 34 toolsets**, plus **7 workflow prompts** (surfaced as slash commands by MCP clients), spanning projects, work items, Git/pull requests, pipelines, releases, test plans, boards, artifacts, wiki, graph/identity, security, service hooks, dashboards, audit, distributed task (variable groups/environments/agent pools/deployment groups), service connections, branch policies, code/work-item/wiki search, process customization, member entitlement, notifications, extensions, TFVC, advanced security alerts, approvals and checks, identities, operations, profile, composite macros, statistics/surveys, favorites, delivery plans, a local **notes store**, and 7pace time tracking.
 
-A built-in workflow: keep a daily **work-log journal** (stored locally in SQLite under your config directory) and have Claude turn entries into Azure DevOps tickets and 7pace time entries. See the `logs` toolset and the `process_work_log` prompt.
+A built-in workflow: keep engineering **notes** (stored locally in SQLite under your config directory) tagged by project/env/service/version/repo/branch/users, with a real time range, free-text search, and discoverable dimension values. Notes can optionally sync with 7pace. See the `notes` toolset and the `new_note` prompt.
 
 ## Features
 

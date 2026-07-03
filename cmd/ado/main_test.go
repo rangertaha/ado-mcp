@@ -65,23 +65,30 @@ func TestParseID(t *testing.T) {
 	}
 }
 
-// --- dash ---
+// --- parseNoteTime ---
 
-func TestDash(t *testing.T) {
-	if got := dash(true, "T"); got != "T" {
-		t.Errorf("dash(true, %q) = %q, want %q", "T", got, "T")
+func TestParseNoteTime(t *testing.T) {
+	if got, err := parseNoteTime(""); err != nil || got != nil {
+		t.Errorf("parseNoteTime(\"\") = %v, %v; want nil, nil", got, err)
 	}
-	if got := dash(false, "T"); got != "-" {
-		t.Errorf("dash(false, %q) = %q, want %q", "T", got, "-")
+	got, err := parseNoteTime("2026-06-29T09:00:00Z")
+	if err != nil {
+		t.Fatalf("parseNoteTime: %v", err)
+	}
+	if got == nil || got.Format("2006-01-02") != "2026-06-29" {
+		t.Errorf("parseNoteTime = %v", got)
+	}
+	if _, err := parseNoteTime("not-a-time"); err == nil {
+		t.Error("expected an error for an invalid time")
 	}
 }
 
 // --- command structure ---
 
-func TestLogCommand_Structure(t *testing.T) {
-	cmd := logCommand()
-	if cmd.Name != "log" {
-		t.Errorf("Name = %q, want %q", cmd.Name, "log")
+func TestNoteCommand_Structure(t *testing.T) {
+	cmd := noteCommand()
+	if cmd.Name != "note" {
+		t.Errorf("Name = %q, want %q", cmd.Name, "note")
 	}
 	wantNames := map[string]bool{"add": false, "list": false, "update": false, "delete": false}
 	for _, sub := range cmd.Commands {
@@ -91,13 +98,13 @@ func TestLogCommand_Structure(t *testing.T) {
 	}
 	for name, found := range wantNames {
 		if !found {
-			t.Errorf("logCommand() missing subcommand %q", name)
+			t.Errorf("noteCommand() missing subcommand %q", name)
 		}
 	}
 }
 
-func TestLogDeleteCommand_Structure(t *testing.T) {
-	cmd := logDeleteCommand()
+func TestNoteDeleteCommand_Structure(t *testing.T) {
+	cmd := noteDeleteCommand()
 	if cmd.Name != "delete" {
 		t.Errorf("Name = %q, want %q", cmd.Name, "delete")
 	}
@@ -125,41 +132,41 @@ func flagNames(flags []cli.Flag) map[string]bool {
 	return names
 }
 
-func TestLogAddCommand_Flags(t *testing.T) {
-	cmd := logAddCommand()
+func TestNoteAddCommand_Flags(t *testing.T) {
+	cmd := noteAddCommand()
 	if cmd.Name != "add" {
 		t.Errorf("Name = %q, want %q", cmd.Name, "add")
 	}
 	names := flagNames(cmd.Flags)
-	for _, want := range []string{"date", "minutes", "m", "project", "p", "work-item", "w", "activity", "a", "tags"} {
+	for _, want := range []string{"date", "start", "stop", "body", "project", "p", "env", "service", "version", "repo", "branch", "users"} {
 		if !names[want] {
-			t.Errorf("logAddCommand() flags = %v, missing %q", names, want)
+			t.Errorf("noteAddCommand() flags = %v, missing %q", names, want)
 		}
 	}
 }
 
-func TestLogListCommand_Flags(t *testing.T) {
-	cmd := logListCommand()
+func TestNoteListCommand_Flags(t *testing.T) {
+	cmd := noteListCommand()
 	if cmd.Name != "list" {
 		t.Errorf("Name = %q, want %q", cmd.Name, "list")
 	}
 	names := flagNames(cmd.Flags)
-	for _, want := range []string{"date", "from", "to", "limit", "unlogged"} {
+	for _, want := range []string{"date", "from", "to", "project", "env", "service", "version", "repo", "branch", "user", "search", "limit"} {
 		if !names[want] {
-			t.Errorf("logListCommand() flags = %v, missing %q", names, want)
+			t.Errorf("noteListCommand() flags = %v, missing %q", names, want)
 		}
 	}
 }
 
-func TestLogUpdateCommand_Flags(t *testing.T) {
-	cmd := logUpdateCommand()
+func TestNoteUpdateCommand_Flags(t *testing.T) {
+	cmd := noteUpdateCommand()
 	if cmd.Name != "update" {
 		t.Errorf("Name = %q, want %q", cmd.Name, "update")
 	}
 	names := flagNames(cmd.Flags)
-	for _, want := range []string{"summary", "s", "date", "minutes", "m", "project", "p", "work-item", "w", "activity", "a", "tags", "ticket-created", "hours-logged"} {
+	for _, want := range []string{"summary", "s", "date", "start", "stop", "body", "project", "env", "service", "version", "repo", "branch", "users"} {
 		if !names[want] {
-			t.Errorf("logUpdateCommand() flags = %v, missing %q", names, want)
+			t.Errorf("noteUpdateCommand() flags = %v, missing %q", names, want)
 		}
 	}
 }
@@ -198,133 +205,141 @@ func TestOpenStore(t *testing.T) {
 	}
 }
 
-// --- end-to-end CLI behavior, backed by a temp-dir journal ---
+// --- end-to-end CLI behavior, backed by a temp-dir store ---
 
-func newLogRoot() *cli.Command {
+func newNoteRoot() *cli.Command {
 	return &cli.Command{
 		Name:           "ado",
-		Commands:       []*cli.Command{logCommand()},
+		Commands:       []*cli.Command{noteCommand()},
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 	}
 }
 
-func TestLogAddListUpdateDelete_EndToEnd(t *testing.T) {
+func TestNoteAddListUpdateDelete_EndToEnd(t *testing.T) {
 	t.Setenv("ADO_MCP_HOME", t.TempDir())
 	ctx := context.Background()
 
 	// add
 	out, err := captureStdout(t, func() error {
-		return newLogRoot().Run(ctx, []string{"ado", "log", "add", "--minutes", "30", "--project", "Core", "did", "the", "thing"})
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "add", "--project", "Core", "did", "the", "thing"})
 	})
 	if err != nil {
-		t.Fatalf("log add: %v", err)
+		t.Fatalf("note add: %v", err)
 	}
 	if !strings.Contains(out, "added #") || !strings.Contains(out, "did the thing") {
-		t.Errorf("log add output = %q", out)
+		t.Errorf("note add output = %q", out)
 	}
 	// Extract the assigned ID, e.g. "added #1  2026-...".
 	idField := strings.TrimPrefix(strings.Fields(out)[1], "#")
 
 	// list: should show the entry.
 	out, err = captureStdout(t, func() error {
-		return newLogRoot().Run(ctx, []string{"ado", "log", "list"})
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "list"})
 	})
 	if err != nil {
-		t.Fatalf("log list: %v", err)
+		t.Fatalf("note list: %v", err)
 	}
 	if !strings.Contains(out, "did the thing") || !strings.Contains(out, "Core") {
-		t.Errorf("log list output = %q", out)
+		t.Errorf("note list output = %q", out)
 	}
 
 	// update
 	out, err = captureStdout(t, func() error {
-		return newLogRoot().Run(ctx, []string{"ado", "log", "update", idField, "--summary", "revised summary", "--hours-logged"})
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "update", idField, "--summary", "revised summary", "--env", "prod"})
 	})
 	if err != nil {
-		t.Fatalf("log update: %v", err)
+		t.Fatalf("note update: %v", err)
 	}
 	if !strings.Contains(out, "updated #"+idField) || !strings.Contains(out, "revised summary") {
-		t.Errorf("log update output = %q", out)
+		t.Errorf("note update output = %q", out)
 	}
 
 	// list again: should reflect the update.
 	out, err = captureStdout(t, func() error {
-		return newLogRoot().Run(ctx, []string{"ado", "log", "list"})
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "list"})
 	})
 	if err != nil {
-		t.Fatalf("log list (after update): %v", err)
+		t.Fatalf("note list (after update): %v", err)
 	}
 	if !strings.Contains(out, "revised summary") {
-		t.Errorf("log list output after update = %q", out)
+		t.Errorf("note list output after update = %q", out)
 	}
 
 	// delete
 	out, err = captureStdout(t, func() error {
-		return newLogRoot().Run(ctx, []string{"ado", "log", "delete", idField})
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "delete", idField})
 	})
 	if err != nil {
-		t.Fatalf("log delete: %v", err)
+		t.Fatalf("note delete: %v", err)
 	}
 	if !strings.Contains(out, "deleted #"+idField) {
-		t.Errorf("log delete output = %q", out)
+		t.Errorf("note delete output = %q", out)
 	}
 
 	// list once more: should be empty.
 	out, err = captureStdout(t, func() error {
-		return newLogRoot().Run(ctx, []string{"ado", "log", "list"})
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "list"})
 	})
 	if err != nil {
-		t.Fatalf("log list (after delete): %v", err)
+		t.Fatalf("note list (after delete): %v", err)
 	}
-	if !strings.Contains(out, "no entries") {
-		t.Errorf("log list output after delete = %q", out)
+	if !strings.Contains(out, "no notes") {
+		t.Errorf("note list output after delete = %q", out)
 	}
 }
 
-func TestLogAddCommand_RequiresSummary(t *testing.T) {
+func TestNoteAddCommand_RequiresSummary(t *testing.T) {
 	t.Setenv("ADO_MCP_HOME", t.TempDir())
-	err := newLogRoot().Run(context.Background(), []string{"ado", "log", "add"})
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "add"})
 	if err == nil {
 		t.Fatal("expected an error when no summary is given")
 	}
 }
 
-func TestLogUpdateCommand_RequiresID(t *testing.T) {
+func TestNoteAddCommand_InvalidStart(t *testing.T) {
 	t.Setenv("ADO_MCP_HOME", t.TempDir())
-	err := newLogRoot().Run(context.Background(), []string{"ado", "log", "update"})
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "add", "--start", "not-a-time", "something"})
+	if err == nil {
+		t.Fatal("expected an error for an invalid --start value")
+	}
+}
+
+func TestNoteUpdateCommand_RequiresID(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "update"})
 	if err == nil {
 		t.Fatal("expected an error when no ID is given")
 	}
 }
 
-func TestLogUpdateCommand_RequiresAtLeastOneField(t *testing.T) {
+func TestNoteUpdateCommand_RequiresAtLeastOneField(t *testing.T) {
 	t.Setenv("ADO_MCP_HOME", t.TempDir())
 	ctx := context.Background()
 	out, err := captureStdout(t, func() error {
-		return newLogRoot().Run(ctx, []string{"ado", "log", "add", "something"})
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "add", "something"})
 	})
 	if err != nil {
-		t.Fatalf("log add: %v", err)
+		t.Fatalf("note add: %v", err)
 	}
 	idField := strings.TrimPrefix(strings.Fields(out)[1], "#")
 
-	err = newLogRoot().Run(ctx, []string{"ado", "log", "update", idField})
+	err = newNoteRoot().Run(ctx, []string{"ado", "note", "update", idField})
 	if err == nil {
 		t.Fatal("expected an error when no field flags are given")
 	}
 }
 
-func TestLogDeleteCommand_RequiresID(t *testing.T) {
+func TestNoteDeleteCommand_RequiresID(t *testing.T) {
 	t.Setenv("ADO_MCP_HOME", t.TempDir())
-	err := newLogRoot().Run(context.Background(), []string{"ado", "log", "delete"})
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "delete"})
 	if err == nil {
 		t.Fatal("expected an error when no ID is given")
 	}
 }
 
-func TestLogUpdateCommand_InvalidID(t *testing.T) {
+func TestNoteUpdateCommand_InvalidID(t *testing.T) {
 	t.Setenv("ADO_MCP_HOME", t.TempDir())
-	err := newLogRoot().Run(context.Background(), []string{"ado", "log", "update", "notanumber", "--summary", "x"})
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "update", "notanumber", "--summary", "x"})
 	if err == nil {
 		t.Fatal("expected an error for a non-numeric ID")
 	}

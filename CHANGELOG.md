@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`ado` command-line tool** (built on `urfave/cli`): `ado mcp` runs the MCP
   server, `ado test` verifies Azure DevOps connectivity, and
-  `ado log add|list|update|delete` manage the local work-log journal (no Azure
-  DevOps credentials required for `log`).
+  `ado note add|list|update|delete` manage the local notes store (no Azure
+  DevOps credentials required for `note`).
 - **Release tooling**: GoReleaser config producing archives for Linux, macOS,
   and Windows (amd64/arm64) plus a GitHub Release on tag push; `make snapshot`
   for local builds; svu-backed `make bump` / `make next` for
@@ -20,17 +20,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation site**: MkDocs Material site published to GitHub Pages.
 - **Version reporting** via `runtime/debug.ReadBuildInfo`, with an ldflags
   override (`internal.version`) for release builds.
-- **Work-log journal** (`logs` toolset) — a local daily journal persisted to
-  SQLite (via GORM) under the user's application directory
+- **Notes store** (`notes` toolset) — engineering notes (project, env, service,
+  version, repo, branch, users, a real start/stop time range, summary, and
+  body) persisted to SQLite (via GORM) under the user's application directory
   (`<user config dir>/ado-mcp/data/ado-mcp.db`, overridable with `ADO_MCP_HOME`).
-  Tools: `logs_add`, `logs_list`, `logs_get`, `logs_update`, `logs_delete`, `logs_summary`.
-- **`process_work_log` prompt** — turns journal entries into Azure DevOps tickets
-  and 7pace time entries, marking each entry as processed.
+  Tools: `notes_add`, `notes_list`, `notes_get`, `notes_update`, `notes_delete`,
+  `notes_summary`, `notes_list_values` (deduped/sorted distinct values per
+  dimension), and a generic `notes_get_config`/`notes_set_config`/`notes_list_config`
+  key-value store for remembered defaults.
+- **7pace worklog sync** — `sevenpace_create_worklog` (a best-effort write tool
+  against a separate, `SEVENPACE_REST_BASE`-configured 7pace REST endpoint,
+  since the integrated Reporting API is read-only) plus `notes_push_sevenpace`
+  (sends only a note's date/start/stop/summary as a new worklog) and
+  `notes_pull_sevenpace` (creates notes from existing worklogs).
+- **`new_note` prompt** — interactively creates a note field-by-field,
+  suggesting defaults from `notes_list_values`/`notes_get_config`.
 - **Application directory** — the server resolves and creates a per-user config
   directory on startup (`config.HomeDir`/`DataDir`).
 - Client api-version negotiation (added in 0.1.x line) and broader unit tests
   across client, config, server, wiki, stats, wit, git, pipelines, release,
-  boards, macros, 7pace, and the work-log store.
+  boards, macros, 7pace, and the notes store.
 
 ### Changed
 

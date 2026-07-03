@@ -11,7 +11,7 @@ MCP has no dedicated "workflow" primitive, so multi-step flows are shipped two w
 | `sprint_status` | project, team | Current iteration scope, board state, items at risk |
 | `explore_repo` | project, repo | Branches, recent commits, structure, README summary |
 | `update_wiki_page` | project, wiki, path, topic | Draft/confirm content, then create or update a wiki page |
-| `process_work_log` | date, project | Turn daily work-log journal entries into ADO tickets and 7pace time entries |
+| `new_note` | summary | Interactively create a note, suggesting field defaults from past notes |
 | `log_my_day` | date, totalHours | List my active work items and log 7pace time against them |
 
 MCP clients surface these prompts as **slash commands** automatically (e.g. in Claude Code and Claude Desktop), so each is available as a slash command named after the prompt once the server is connected.

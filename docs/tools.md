@@ -157,7 +157,7 @@ All 274 tools:
 ### wiki
 - `wiki_append_to_page` **[write]**: Append content to an existing wiki page (creating it if absent) without resending the whole page. Useful for adding changelog entries, notes, or sections.
 - `wiki_create_attachment` **[write]**: Upload an attachment to a wiki. Binary content must be base64-encoded.
-- `wiki_create_or_update_page` **[write]**: Create a new wiki page or update an existing one at the given path. Updating an existing page normally requires an If-Match ETag; this tool issues the PUT directly and the API may report a conflict if the page already exists.
+- `wiki_create_or_update_page` **[write]**: Create a new wiki page or update an existing one at the given path. Automatically fetches the current page's ETag and sends it as If-Match when updating, so it works reliably for both creating new pages and editing existing ones.
 - `wiki_create_wiki` **[write]**: Create a new project or code wiki in a project. type must be 'projectWiki' or 'codeWiki'.
 - `wiki_delete_page` **[write]**: Delete a wiki page at the given path.
 - `wiki_delete_wiki` **[write]**: Delete (unpublish) a wiki by ID or name.
@@ -181,7 +181,7 @@ All 274 tools:
 ### security
 - `security_list_access_control_lists`: List the access control lists for a security namespace, optionally filtered by token or a comma-separated list of identity descriptors, optionally recursing through child tokens.
 - `security_list_namespaces`: List the security namespaces in the organization, optionally filtered by namespace ID.
-- `security_remove_access_control_lists` **[write]**: Remove the access control lists for the given tokens in a security namespace.
+- `security_remove_access_control_lists` **[write]**: Remove the access control lists for the given tokens in a security namespace, optionally also removing child ACLs of those tokens (recurse).
 - `security_set_access_control_entries` **[write]**: Add or update access control entries on the ACL for a token in a security namespace.
 
 ### servicehooks
@@ -277,11 +277,11 @@ All 274 tools:
 - `tfvc_get_changeset`: Get a single TFVC changeset by ID.
 - `tfvc_get_item`: Get a TFVC item at the given path, including its content.
 - `tfvc_list_branches`: List the TFVC branches, including child branches.
-- `tfvc_list_changesets`: List TFVC changesets, optionally filtered by item path, author, date range, or version, with paging via top/skip.
+- `tfvc_list_changesets`: List TFVC changesets, optionally filtered by item path, author, date range, or version, optionally following renames or including shallow-reference links, with paging via top/skip.
 
 ### advsec
 - `advsec_get_alert`: Get a single Azure DevOps Advanced Security alert by its numeric ID.
-- `advsec_list_alerts`: List Azure DevOps Advanced Security alerts for a repository, optionally filtered by alert type (code, secret or dependency), state, severity, git ref, or restricted to the default branch, and paged via a continuation token.
+- `advsec_list_alerts`: List Azure DevOps Advanced Security alerts for a repository, optionally filtered by alert type (code, secret or dependency), state, severity, git ref, or restricted to the default branch. Returns a continuationToken to fetch the next page when more alerts exist.
 
 ### approvals
 - `approvals_create_check_configuration` **[write]**: Create a check configuration on a protected resource from a raw body (type, settings, resource {type, id}, timeout, etc., per Azure DevOps' documented schema, which differs by check type: approval, branch control, business hours, REST API invocation, etc.).

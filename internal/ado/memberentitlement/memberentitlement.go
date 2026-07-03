@@ -43,9 +43,10 @@ type UserEntitlement struct {
 }
 
 // UserEntitlementList is the response envelope returned when listing user
-// entitlements. It is a JSON object wrapping the page of members.
+// entitlements (the real API's PagedUserEntitlementsList: the page of
+// entitlements is under "items", not "members").
 type UserEntitlementList struct {
-	Members           []UserEntitlement `json:"members"`
+	Items             []UserEntitlement `json:"items"`
 	ContinuationToken any               `json:"continuationToken,omitempty"`
 	TotalCount        int               `json:"totalCount"`
 }

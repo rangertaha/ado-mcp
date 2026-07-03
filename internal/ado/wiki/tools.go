@@ -24,7 +24,7 @@ func Register(s *server.Server, c *ado.Clients) {
 
 	// --- Write tools ---
 	server.Register(s, server.ToolDef{Name: "wiki_create_or_update_page", Title: "Create or update wiki page",
-		Description: "Create a new wiki page or update an existing one at the given path. Updating an existing page normally requires an If-Match ETag; this tool issues the PUT directly and the API may report a conflict if the page already exists.",
+		Description: "Create a new wiki page or update an existing one at the given path. Automatically fetches the current page's ETag and sends it as If-Match when updating, so it works reliably for both creating new pages and editing existing ones.",
 		Write:       true, Idempotent: true}, svc.createOrUpdatePage)
 	server.Register(s, server.ToolDef{Name: "wiki_create_wiki", Title: "Create wiki",
 		Description: "Create a new project or code wiki in a project. type must be 'projectWiki' or 'codeWiki'.",

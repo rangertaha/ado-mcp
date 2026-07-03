@@ -328,6 +328,31 @@ func TestPublishWikiPage_CreatesNewPageWithoutIfMatch(t *testing.T) {
 	}
 }
 
+// A non-404 error checking for the existing page (e.g. a transient 500, a
+// permission problem, a rate limit) must abort the publish rather than being
+// treated as "page doesn't exist" -- the latter would skip the If-Match ETag
+// and PUT unconditionally, risking a silent overwrite of an existing page.
+func TestPublishWikiPage_NonNotFoundGETErrorAborts(t *testing.T) {
+	var putSeen bool
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			http.Error(w, `{"message":"internal error"}`, http.StatusInternalServerError)
+		case http.MethodPut:
+			putSeen = true
+			_, _ = w.Write([]byte(`{"path":"/Existing"}`))
+		}
+	})
+	defer srv.Close()
+
+	if _, _, err := svc.PublishWikiPage(context.Background(), "proj", "wiki", "/Existing", "content"); err == nil {
+		t.Fatal("expected a non-404 GET error to abort the publish")
+	}
+	if putSeen {
+		t.Error("must not PUT when the existence check failed with a non-404 error")
+	}
+}
+
 // PublishWikiPage must propagate a failure writing the page.
 func TestPublishWikiPage_PutError(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {

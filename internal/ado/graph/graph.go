@@ -59,11 +59,14 @@ type Descriptor struct {
 
 // --- Operations ---
 
-// ListUsers lists the user subjects in the organization graph. subjectTypes
-// is an optional comma-separated list of subject type filters (e.g.
-// "aad,vsts"), and continuationToken pages through results beyond the first
-// page.
-func (s *service) ListUsers(ctx context.Context, subjectTypes, continuationToken string) ([]GraphUser, error) {
+// ListUsers lists a page of the user subjects in the organization graph, plus
+// the continuation token to fetch the next page (empty when there is none).
+// subjectTypes is an optional comma-separated list of subject type filters
+// (e.g. "aad,vsts"), and continuationToken pages through results beyond the
+// first page. Azure DevOps' Graph list endpoints return the next-page token
+// in the X-MS-ContinuationToken response header, not the JSON body, so this
+// uses Do directly rather than the GetJSON helpers (which discard headers).
+func (s *service) ListUsers(ctx context.Context, subjectTypes, continuationToken string) ([]GraphUser, string, error) {
 	q := url.Values{}
 	if subjectTypes != "" {
 		q.Set("subjectTypes", subjectTypes)
@@ -72,17 +75,19 @@ func (s *service) ListUsers(ctx context.Context, subjectTypes, continuationToken
 		q.Set("continuationToken", continuationToken)
 	}
 	var out client.List[GraphUser]
-	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/graph/users", q, &out, apiVersion); err != nil {
-		return nil, err
+	resp, err := s.c.VSSPS.Do(ctx, client.Request{Method: "GET", Path: "/_apis/graph/users", Query: q, APIVersion: apiVersion, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
-// ListGroups lists the group subjects in the organization graph. subjectTypes
-// is an optional comma-separated list of subject type filters (e.g.
-// "aad,vsts"), and continuationToken pages through results beyond the first
-// page.
-func (s *service) ListGroups(ctx context.Context, subjectTypes, continuationToken string) ([]GraphGroup, error) {
+// ListGroups lists a page of the group subjects in the organization graph,
+// plus the continuation token to fetch the next page (empty when there is
+// none). subjectTypes is an optional comma-separated list of subject type
+// filters (e.g. "aad,vsts"), and continuationToken pages through results
+// beyond the first page. See ListUsers for why this uses Do directly.
+func (s *service) ListGroups(ctx context.Context, subjectTypes, continuationToken string) ([]GraphGroup, string, error) {
 	q := url.Values{}
 	if subjectTypes != "" {
 		q.Set("subjectTypes", subjectTypes)
@@ -91,10 +96,11 @@ func (s *service) ListGroups(ctx context.Context, subjectTypes, continuationToke
 		q.Set("continuationToken", continuationToken)
 	}
 	var out client.List[GraphGroup]
-	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/graph/groups", q, &out, apiVersion); err != nil {
-		return nil, err
+	resp, err := s.c.VSSPS.Do(ctx, client.Request{Method: "GET", Path: "/_apis/graph/groups", Query: q, APIVersion: apiVersion, Out: &out})
+	if err != nil {
+		return nil, "", err
 	}
-	return out.Value, nil
+	return out.Value, resp.ContinuationToken, nil
 }
 
 // ListMemberships lists the memberships of a subject. The optional direction

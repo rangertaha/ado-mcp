@@ -56,13 +56,12 @@ type TfvcItem struct {
 // ListChangesets returns TFVC changesets, optionally filtered by item path,
 // author, date range, version, and paged via top/skip.
 //
-// followRenames and includeLinks were removed (found by review): the real
-// "Changesets - Get Changesets" searchCriteria only supports itemPath,
-// version, versionType, versionOption, author, fromId, toId, fromDate, and
-// toDate — followRenames doesn't exist anywhere in the TFVC API, and
-// includeLinks only applies to other TFVC endpoints (e.g. branches/items),
-// not this one. Both were previously sent as dead, silently-ignored params.
-func (s *service) ListChangesets(ctx context.Context, itemPath, author, fromDate, toDate, version, versionType string, top, skip int) ([]Changeset, error) {
+// followRenames and includeLinks (searchCriteria.followRenames and
+// searchCriteria.includeLinks) are real, documented parameters of
+// "Changesets - Get Changesets" at this codebase's target api-version (7.1)
+// — confirmed against Microsoft's REST API docs. An earlier pass removed
+// both on the mistaken premise that neither applied to this endpoint.
+func (s *service) ListChangesets(ctx context.Context, itemPath, author, fromDate, toDate, version, versionType string, followRenames, includeLinks bool, top, skip int) ([]Changeset, error) {
 	q := url.Values{}
 	if itemPath != "" {
 		q.Set("searchCriteria.itemPath", itemPath)
@@ -81,6 +80,12 @@ func (s *service) ListChangesets(ctx context.Context, itemPath, author, fromDate
 	}
 	if versionType != "" {
 		q.Set("searchCriteria.versionType", versionType)
+	}
+	if followRenames {
+		q.Set("searchCriteria.followRenames", "true")
+	}
+	if includeLinks {
+		q.Set("searchCriteria.includeLinks", "true")
 	}
 	if top > 0 {
 		q.Set("$top", strconv.Itoa(top))

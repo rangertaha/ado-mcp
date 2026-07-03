@@ -9,6 +9,7 @@ package macros
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -130,7 +131,15 @@ func (s *service) PublishWikiPage(ctx context.Context, project, wiki, path, cont
 	etag := ""
 	var existing map[string]any
 	if resp, e := s.c.Org.Do(ctx, client.Request{Method: "GET", Path: base, Query: q, Out: &existing}); e != nil {
-		existed = false // most likely a 404: the page does not exist yet
+		var apiErr *client.APIError
+		if !errors.As(e, &apiErr) || apiErr.StatusCode != 404 {
+			// Anything other than "page not found" (a transient error,
+			// permission issue, etc.) must not be treated as "the page
+			// doesn't exist yet" -- doing so would skip the If-Match ETag
+			// below and could silently overwrite an existing page's content.
+			return false, nil, fmt.Errorf("checking for existing wiki page: %w", e)
+		}
+		existed = false
 	} else if resp != nil {
 		etag = resp.Header.Get("ETag")
 	}

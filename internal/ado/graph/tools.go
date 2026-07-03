@@ -44,14 +44,14 @@ type ListGroupsInput struct {
 	ContinuationToken string `json:"continuationToken,omitempty" jsonschema:"continuation token from a previous response, used to fetch the next page (optional)"`
 }
 
-func (s *service) listUsers(ctx context.Context, _ *mcp.CallToolRequest, in ListUsersInput) (*mcp.CallToolResult, server.ListResult[GraphUser], error) {
-	out, err := s.ListUsers(ctx, in.SubjectTypes, in.ContinuationToken)
-	return nil, server.List(out), err
+func (s *service) listUsers(ctx context.Context, _ *mcp.CallToolRequest, in ListUsersInput) (*mcp.CallToolResult, server.PagedListResult[GraphUser], error) {
+	out, token, err := s.ListUsers(ctx, in.SubjectTypes, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
-func (s *service) listGroups(ctx context.Context, _ *mcp.CallToolRequest, in ListGroupsInput) (*mcp.CallToolResult, server.ListResult[GraphGroup], error) {
-	out, err := s.ListGroups(ctx, in.SubjectTypes, in.ContinuationToken)
-	return nil, server.List(out), err
+func (s *service) listGroups(ctx context.Context, _ *mcp.CallToolRequest, in ListGroupsInput) (*mcp.CallToolResult, server.PagedListResult[GraphGroup], error) {
+	out, token, err := s.ListGroups(ctx, in.SubjectTypes, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }
 
 // ListMembershipsInput selects the subject and optional traversal direction.

@@ -41,16 +41,23 @@ func TestListUsers_ForwardsFilters(t *testing.T) {
 		if q.Get("api-version") != apiVersion {
 			t.Errorf("api-version = %q, want %q", q.Get("api-version"), apiVersion)
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"subjectKind":"user","displayName":"Jane Doe","descriptor":"aad.abc"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListUsers(context.Background(), "aad,vsts", "tok-1")
+	out, token, err := svc.ListUsers(context.Background(), "aad,vsts", "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].DisplayName != "Jane Doe" || out[0].Descriptor != "aad.abc" {
 		t.Errorf("got %+v", out)
+	}
+	// The next-page token comes back on the response header, not the JSON
+	// body -- without capturing it, pagination silently truncates after the
+	// first page.
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -64,12 +71,15 @@ func TestListUsers_NoFilters(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.ListUsers(context.Background(), "", "")
+	out, token, err := svc.ListUsers(context.Background(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 0 {
 		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty (no more pages)", token)
 	}
 }
 
@@ -80,7 +90,7 @@ func TestListUsers_Error(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListUsers(context.Background(), "", ""); err == nil {
+	if _, _, err := svc.ListUsers(context.Background(), "", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -100,16 +110,20 @@ func TestListGroups_ForwardsFilters(t *testing.T) {
 		if q.Get("continuationToken") != "tok-2" {
 			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next-2")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"subjectKind":"group","displayName":"Contributors","descriptor":"vssgp.xyz"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListGroups(context.Background(), "vssgp", "tok-2")
+	out, token, err := svc.ListGroups(context.Background(), "vssgp", "tok-2")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].DisplayName != "Contributors" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next-2" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next-2")
 	}
 }
 
@@ -123,12 +137,15 @@ func TestListGroups_NoFilters(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.ListGroups(context.Background(), "", "")
+	out, token, err := svc.ListGroups(context.Background(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 0 {
 		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty (no more pages)", token)
 	}
 }
 
@@ -139,7 +156,7 @@ func TestListGroups_Error(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListGroups(context.Background(), "", ""); err == nil {
+	if _, _, err := svc.ListGroups(context.Background(), "", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }

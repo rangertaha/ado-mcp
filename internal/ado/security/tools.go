@@ -23,7 +23,7 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Add or update access control entries on the ACL for a token in a security namespace.",
 		Write:       true}, svc.setAccessControlEntries)
 	server.Register(s, server.ToolDef{Name: "security_remove_access_control_lists", Title: "Remove access control lists",
-		Description: "Remove the access control lists for the given tokens in a security namespace.",
+		Description: "Remove the access control lists for the given tokens in a security namespace, optionally also removing child ACLs of those tokens (recurse).",
 		Write:       true, Destructive: true}, svc.removeAccessControlLists)
 }
 
@@ -52,7 +52,8 @@ type SetAccessControlEntriesInput struct {
 // RemoveAccessControlListsInput selects the ACLs to remove by token.
 type RemoveAccessControlListsInput struct {
 	NamespaceID string `json:"namespaceId" jsonschema:"security namespace ID"`
-	Tokens      string `json:"tokens" jsonschema:"one or more security tokens whose ACLs should be removed"`
+	Tokens      string `json:"tokens" jsonschema:"one or more comma-separated security tokens whose ACLs should be removed"`
+	Recurse     bool   `json:"recurse,omitempty" jsonschema:"if the namespace is hierarchical, also remove child ACLs of the specified tokens (optional)"`
 }
 
 // --- Handlers ---
@@ -73,7 +74,7 @@ func (s *service) setAccessControlEntries(ctx context.Context, _ *mcp.CallToolRe
 }
 
 func (s *service) removeAccessControlLists(ctx context.Context, _ *mcp.CallToolRequest, in RemoveAccessControlListsInput) (*mcp.CallToolResult, *struct{}, error) {
-	err := s.RemoveAccessControlLists(ctx, in.NamespaceID, in.Tokens)
+	err := s.RemoveAccessControlLists(ctx, in.NamespaceID, in.Tokens, in.Recurse)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -41,13 +41,16 @@ type Wiki struct {
 
 // WikiPage is a page within a wiki, optionally including its content and subpages.
 type WikiPage struct {
-	Path         string `json:"path"`
-	Content      string `json:"content,omitempty"`
-	Order        int    `json:"order,omitempty"`
-	IsParentPage bool   `json:"isParentPage,omitempty"`
-	GitItemPath  string `json:"gitItemPath,omitempty"`
-	URL          string `json:"url,omitempty"`
-	SubPages     any    `json:"subPages,omitempty"`
+	ID              int    `json:"id,omitempty" jsonschema:"permanent page identifier, when present; needed to call wiki_get_page_stats"`
+	Path            string `json:"path"`
+	Content         string `json:"content,omitempty"`
+	Order           int    `json:"order,omitempty"`
+	IsParentPage    bool   `json:"isParentPage,omitempty"`
+	IsNonConformant bool   `json:"isNonConformant,omitempty"`
+	GitItemPath     string `json:"gitItemPath,omitempty"`
+	URL             string `json:"url,omitempty"`
+	RemoteURL       string `json:"remoteUrl,omitempty"`
+	SubPages        any    `json:"subPages,omitempty"`
 }
 
 // --- Wiki operations ---
@@ -263,10 +266,22 @@ func (s *service) GetPageByID(ctx context.Context, project, wikiID string, pageI
 	return &p, nil
 }
 
-// PageStats holds page view statistics.
+// DayViewCount is a single day's page view count.
+type DayViewCount struct {
+	Day   string `json:"day"`
+	Count int    `json:"count"`
+}
+
+// PageStats holds page view statistics: the real "WikiPageDetail" response
+// shape (id, path, and a per-day view count breakdown) -- confirmed against
+// Microsoft's REST API docs. There is no top-level view count in the API
+// response itself; TotalViews is computed here by summing ViewStats so
+// callers get a headline number without having to sum it themselves.
 type PageStats struct {
-	Count     int `json:"count"`
-	ViewStats any `json:"viewStats,omitempty"`
+	ID         int            `json:"id,omitempty"`
+	Path       string         `json:"path,omitempty"`
+	ViewStats  []DayViewCount `json:"viewStats,omitempty"`
+	TotalViews int            `json:"totalViews" jsonschema:"sum of viewStats' counts, i.e. total views over the requested period"`
 }
 
 // GetPageStats returns view statistics for a page over the last N days.
@@ -279,6 +294,9 @@ func (s *service) GetPageStats(ctx context.Context, project, wikiID string, page
 	var st PageStats
 	if err := s.c.Org.GetJSON(ctx, path, q, &st); err != nil {
 		return nil, err
+	}
+	for _, d := range st.ViewStats {
+		st.TotalViews += d.Count
 	}
 	return &st, nil
 }

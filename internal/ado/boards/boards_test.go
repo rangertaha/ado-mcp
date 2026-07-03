@@ -61,7 +61,9 @@ func TestListBacklogWorkItems_Path(t *testing.T) {
 		if r.URL.Path != "/proj/teamA/_apis/work/backlogs/Stories/workItems" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":2,"value":[{"target":{"id":1}},{"target":{"id":2}}]}`))
+		// Real Azure DevOps shape: a plain object with "workItems", not a
+		// value/count collection envelope.
+		_, _ = w.Write([]byte(`{"workItems":[{"target":{"id":1}},{"target":{"id":2}}]}`))
 	})
 	defer srv.Close()
 
@@ -71,6 +73,9 @@ func TestListBacklogWorkItems_Path(t *testing.T) {
 	}
 	if len(out) != 2 {
 		t.Errorf("got %+v", out)
+	}
+	if out[0].Target == nil || out[0].Target.ID != 1 || out[1].Target == nil || out[1].Target.ID != 2 {
+		t.Errorf("target IDs not decoded: %+v", out)
 	}
 }
 
@@ -134,7 +139,9 @@ func TestGetIterationCapacity_PathAndDecode(t *testing.T) {
 		if r.URL.Path != "/proj/teamA/_apis/work/teamsettings/iterations/it1/capacities" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":1,"value":[{"teamMember":{"id":"u1"},"activities":[{"name":"Development"}]}]}`))
+		// Real Azure DevOps shape: a single TeamCapacity object (teamMembers +
+		// totals), not a value/count collection envelope.
+		_, _ = w.Write([]byte(`{"teamMembers":[{"teamMember":{"id":"u1"},"activities":[{"name":"Development"}]}],"totalCapacityPerDay":6,"totalDaysOff":2}`))
 	})
 	defer srv.Close()
 
@@ -142,8 +149,11 @@ func TestGetIterationCapacity_PathAndDecode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 1 || out[0].TeamMember == nil || out[0].Activities == nil {
-		t.Errorf("got %+v", out)
+	if len(out.TeamMembers) != 1 || out.TeamMembers[0].TeamMember == nil || out.TeamMembers[0].Activities == nil {
+		t.Errorf("teamMembers not decoded: %+v", out)
+	}
+	if out.TotalCapacityPerDay != 6 || out.TotalDaysOff != 2 {
+		t.Errorf("totals not decoded: %+v", out)
 	}
 }
 

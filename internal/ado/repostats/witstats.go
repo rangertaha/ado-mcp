@@ -35,7 +35,7 @@ type WorkItemStats struct {
 	Truncated    bool           `json:"truncated" jsonschema:"true if the scan limit was hit"`
 	ByType       map[string]int `json:"byType" jsonschema:"counts keyed by work item type"`
 	ByState      map[string]int `json:"byState" jsonschema:"counts keyed by state"`
-	ByAssignee   map[string]int `json:"byAssignee" jsonschema:"counts keyed by assignee display name"`
+	ByAssignee   map[string]int `json:"byAssignee" jsonschema:"counts keyed by assignee (uniqueName/email when available, else display name)"`
 }
 
 // fieldString extracts a string field, resolving identity objects to their
@@ -49,6 +49,30 @@ func fieldString(fields map[string]any, name string) string {
 	case string:
 		return t
 	case map[string]any:
+		if dn, ok := t["displayName"].(string); ok {
+			return dn
+		}
+	}
+	return fmt.Sprintf("%v", v)
+}
+
+// fieldIdentityKey extracts a stable key for an identity field: its
+// uniqueName (e.g. email) when available, falling back to displayName and
+// then the raw value. Two different people can share a displayName (a common
+// name, a departed/rehired account, an org merge), so keying assignee counts
+// by displayName alone would silently merge their counts into one bucket.
+func fieldIdentityKey(fields map[string]any, name string) string {
+	v, ok := fields[name]
+	if !ok || v == nil {
+		return ""
+	}
+	switch t := v.(type) {
+	case string:
+		return t
+	case map[string]any:
+		if un, ok := t["uniqueName"].(string); ok && un != "" {
+			return un
+		}
 		if dn, ok := t["displayName"].(string); ok {
 			return dn
 		}
@@ -117,7 +141,7 @@ func (s *service) WorkItemStatsForQuery(ctx context.Context, project, wiql strin
 			if state := fieldString(wi.Fields, "System.State"); state != "" {
 				st.ByState[state]++
 			}
-			assignee := fieldString(wi.Fields, "System.AssignedTo")
+			assignee := fieldIdentityKey(wi.Fields, "System.AssignedTo")
 			if assignee == "" {
 				assignee = "(unassigned)"
 			}

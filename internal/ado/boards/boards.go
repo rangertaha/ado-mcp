@@ -36,10 +36,40 @@ type Iteration struct {
 	Attributes any    `json:"attributes,omitempty"`
 }
 
-// Capacity describes a team member's capacity within an iteration.
-type Capacity struct {
+// TeamCapacity is a team's aggregated capacity for an iteration (the actual
+// Azure DevOps response shape: a single object, not a value/count collection).
+type TeamCapacity struct {
+	TeamMembers         []TeamMemberCapacity `json:"teamMembers"`
+	TotalCapacityPerDay float64              `json:"totalCapacityPerDay"`
+	TotalDaysOff        int                  `json:"totalDaysOff"`
+}
+
+// TeamMemberCapacity describes a single team member's capacity within an iteration.
+type TeamMemberCapacity struct {
 	TeamMember any `json:"teamMember,omitempty"`
 	Activities any `json:"activities,omitempty"`
+	DaysOff    any `json:"daysOff,omitempty"`
+}
+
+// WorkItemReference references a single work item by ID.
+type WorkItemReference struct {
+	ID  int    `json:"id"`
+	URL string `json:"url,omitempty"`
+}
+
+// WorkItemLink is a link between two work items, used to represent a backlog
+// level's work item associations.
+type WorkItemLink struct {
+	Rel    string             `json:"rel,omitempty"`
+	Source *WorkItemReference `json:"source,omitempty"`
+	Target *WorkItemReference `json:"target,omitempty"`
+}
+
+// backlogLevelWorkItems is the actual Azure DevOps response shape for a
+// backlog level's work items: a single object with a "workItems" field, not
+// a value/count collection envelope.
+type backlogLevelWorkItems struct {
+	WorkItems []WorkItemLink `json:"workItems"`
 }
 
 // Board describes a team board.
@@ -80,14 +110,14 @@ func (s *service) ListBacklogs(ctx context.Context, project, team string) ([]Bac
 }
 
 // ListBacklogWorkItems lists the work items contained in a backlog level.
-func (s *service) ListBacklogWorkItems(ctx context.Context, project, team, backlogID string) ([]any, error) {
-	var out client.List[any]
+func (s *service) ListBacklogWorkItems(ctx context.Context, project, team, backlogID string) ([]WorkItemLink, error) {
+	var out backlogLevelWorkItems
 	path := fmt.Sprintf("/%s/%s/_apis/work/backlogs/%s/workItems",
 		url.PathEscape(project), url.PathEscape(team), url.PathEscape(backlogID))
 	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
 		return nil, err
 	}
-	return out.Value, nil
+	return out.WorkItems, nil
 }
 
 // ListIterations lists the iterations assigned to a team, optionally filtered
@@ -105,15 +135,16 @@ func (s *service) ListIterations(ctx context.Context, project, team, timeframe s
 	return out.Value, nil
 }
 
-// GetIterationCapacity returns the team capacity for a specific iteration.
-func (s *service) GetIterationCapacity(ctx context.Context, project, team, iterationID string) ([]Capacity, error) {
-	var out client.List[Capacity]
+// GetIterationCapacity returns the team capacity for a specific iteration,
+// including per-member capacity and the aggregated totals.
+func (s *service) GetIterationCapacity(ctx context.Context, project, team, iterationID string) (*TeamCapacity, error) {
+	var out TeamCapacity
 	path := fmt.Sprintf("/%s/%s/_apis/work/teamsettings/iterations/%s/capacities",
 		url.PathEscape(project), url.PathEscape(team), url.PathEscape(iterationID))
 	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
 		return nil, err
 	}
-	return out.Value, nil
+	return &out, nil
 }
 
 // ListBoards lists the boards available to a team.

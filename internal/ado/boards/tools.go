@@ -51,7 +51,7 @@ type ListBacklogWorkItemsInput struct {
 	BacklogID string `json:"backlogId" jsonschema:"backlog level ID"`
 }
 
-func (s *service) listBacklogWorkItems(ctx context.Context, _ *mcp.CallToolRequest, in ListBacklogWorkItemsInput) (*mcp.CallToolResult, server.ListResult[any], error) {
+func (s *service) listBacklogWorkItems(ctx context.Context, _ *mcp.CallToolRequest, in ListBacklogWorkItemsInput) (*mcp.CallToolResult, server.ListResult[WorkItemLink], error) {
 	out, err := s.ListBacklogWorkItems(ctx, in.Project, in.Team, in.BacklogID)
 	return nil, server.List(out), err
 }
@@ -75,9 +75,9 @@ type GetIterationCapacityInput struct {
 	IterationID string `json:"iterationId" jsonschema:"iteration ID"`
 }
 
-func (s *service) getIterationCapacity(ctx context.Context, _ *mcp.CallToolRequest, in GetIterationCapacityInput) (*mcp.CallToolResult, server.ListResult[Capacity], error) {
+func (s *service) getIterationCapacity(ctx context.Context, _ *mcp.CallToolRequest, in GetIterationCapacityInput) (*mcp.CallToolResult, *TeamCapacity, error) {
 	out, err := s.GetIterationCapacity(ctx, in.Project, in.Team, in.IterationID)
-	return nil, server.List(out), err
+	return nil, out, err
 }
 
 // ListBoardsInput selects a team to list boards for.

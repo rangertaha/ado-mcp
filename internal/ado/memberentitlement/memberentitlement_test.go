@@ -52,7 +52,7 @@ func TestListUsers_QueryOnlyFilterAndContinuationToken(t *testing.T) {
 				t.Errorf("unexpected query param %q in %q", k, r.URL.RawQuery)
 			}
 		}
-		_, _ = w.Write([]byte(`{"members":[],"totalCount":0}`))
+		_, _ = w.Write([]byte(`{"items":[],"totalCount":0}`))
 	})
 	defer srv.Close()
 
@@ -70,7 +70,7 @@ func TestListUsers_NoParams(t *testing.T) {
 		if q.Has("$filter") || q.Has("continuationToken") || q.Has("$top") || q.Has("$skip") {
 			t.Errorf("expected no filter/paging params, got %q", r.URL.RawQuery)
 		}
-		_, _ = w.Write([]byte(`{"members":[],"totalCount":0}`))
+		_, _ = w.Write([]byte(`{"items":[],"totalCount":0}`))
 	})
 	defer srv.Close()
 
@@ -79,9 +79,9 @@ func TestListUsers_NoParams(t *testing.T) {
 	}
 }
 
-func TestListUsers_DecodesMembers(t *testing.T) {
+func TestListUsers_DecodesItems(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"members":[{"id":"u1","lastAccessedDate":"2024-01-01"}],"totalCount":1}`))
+		_, _ = w.Write([]byte(`{"items":[{"id":"u1","lastAccessedDate":"2024-01-01"}],"totalCount":1}`))
 	})
 	defer srv.Close()
 
@@ -89,7 +89,7 @@ func TestListUsers_DecodesMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.TotalCount != 1 || len(out.Members) != 1 || out.Members[0].ID != "u1" {
+	if out.TotalCount != 1 || len(out.Items) != 1 || out.Items[0].ID != "u1" {
 		t.Errorf("got %+v", out)
 	}
 }
@@ -289,7 +289,7 @@ func TestHandler_listUsers_WiresFilterAndContinuationToken(t *testing.T) {
 				t.Errorf("unexpected query param %q in %q (dead top/skip must never be sent)", k, r.URL.RawQuery)
 			}
 		}
-		_, _ = w.Write([]byte(`{"members":[{"id":"u1"}],"totalCount":1}`))
+		_, _ = w.Write([]byte(`{"items":[{"id":"u1"}],"totalCount":1}`))
 	})
 	defer srv.Close()
 
@@ -297,7 +297,7 @@ func TestHandler_listUsers_WiresFilterAndContinuationToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out == nil || out.TotalCount != 1 || len(out.Members) != 1 || out.Members[0].ID != "u1" {
+	if out == nil || out.TotalCount != 1 || len(out.Items) != 1 || out.Items[0].ID != "u1" {
 		t.Errorf("out = %+v", out)
 	}
 }

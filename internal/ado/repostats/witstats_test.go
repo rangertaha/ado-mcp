@@ -57,6 +57,37 @@ func TestWorkItemStatsForQuery_DefaultQueryAndTally(t *testing.T) {
 	}
 }
 
+// Two distinct people can share a displayName (a common name, a rehired
+// account, an org merge). ByAssignee must key on the stable uniqueName so
+// their counts aren't silently merged into one bucket.
+func TestWorkItemStatsForQuery_DistinctAssigneesWithSameDisplayNameNotMerged(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/proj/_apis/wit/wiql":
+			_, _ = w.Write([]byte(`{"workItems":[{"id":1},{"id":2}]}`))
+		case "/_apis/wit/workitems":
+			_, _ = w.Write([]byte(`{"count":2,"value":[
+				{"fields":{"System.WorkItemType":"Bug","System.State":"Active","System.AssignedTo":{"displayName":"John Smith","uniqueName":"john.smith@example.com"}}},
+				{"fields":{"System.WorkItemType":"Bug","System.State":"Active","System.AssignedTo":{"displayName":"John Smith","uniqueName":"jsmith2@example.com"}}}
+			]}`))
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	defer srv.Close()
+
+	st, err := svc.WorkItemStatsForQuery(context.Background(), "proj", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.ByAssignee) != 2 {
+		t.Errorf("ByAssignee = %v, want 2 distinct entries (same displayName, different uniqueName)", st.ByAssignee)
+	}
+	if st.ByAssignee["john.smith@example.com"] != 1 || st.ByAssignee["jsmith2@example.com"] != 1 {
+		t.Errorf("ByAssignee = %v", st.ByAssignee)
+	}
+}
+
 // WorkItemStatsForQuery must forward a custom WIQL query verbatim.
 func TestWorkItemStatsForQuery_ForwardsCustomQuery(t *testing.T) {
 	const custom = "SELECT [System.Id] FROM WorkItems WHERE [System.State] = 'Active'"

@@ -21,14 +21,16 @@ func TestHandler_listChangesets_WiresAllFields(t *testing.T) {
 		}
 		q := r.URL.Query()
 		checks := map[string]string{
-			"searchCriteria.itemPath":    "$/proj/file.txt",
-			"searchCriteria.author":      "jdoe",
-			"searchCriteria.fromDate":    "2024-01-01",
-			"searchCriteria.toDate":      "2024-02-01",
-			"searchCriteria.version":     "42",
-			"searchCriteria.versionType": "changeset",
-			"$top":                       "10",
-			"$skip":                      "5",
+			"searchCriteria.itemPath":      "$/proj/file.txt",
+			"searchCriteria.author":        "jdoe",
+			"searchCriteria.fromDate":      "2024-01-01",
+			"searchCriteria.toDate":        "2024-02-01",
+			"searchCriteria.version":       "42",
+			"searchCriteria.versionType":   "changeset",
+			"searchCriteria.followRenames": "true",
+			"searchCriteria.includeLinks":  "true",
+			"$top":                         "10",
+			"$skip":                        "5",
 		}
 		for key, want := range checks {
 			if got := q.Get(key); got != want {
@@ -40,14 +42,16 @@ func TestHandler_listChangesets_WiresAllFields(t *testing.T) {
 	defer srv.Close()
 
 	_, out, err := svc.listChangesets(context.Background(), nil, ListChangesetsInput{
-		ItemPath:    "$/proj/file.txt",
-		Author:      "jdoe",
-		FromDate:    "2024-01-01",
-		ToDate:      "2024-02-01",
-		Version:     "42",
-		VersionType: "changeset",
-		Top:         10,
-		Skip:        5,
+		ItemPath:      "$/proj/file.txt",
+		Author:        "jdoe",
+		FromDate:      "2024-01-01",
+		ToDate:        "2024-02-01",
+		Version:       "42",
+		VersionType:   "changeset",
+		FollowRenames: true,
+		IncludeLinks:  true,
+		Top:           10,
+		Skip:          5,
 	})
 	if err != nil {
 		t.Fatal(err)

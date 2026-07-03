@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
@@ -38,6 +37,7 @@ func TestListChangesets_NoFilters_OmitsAllParams(t *testing.T) {
 			"searchCriteria.itemPath", "searchCriteria.author",
 			"searchCriteria.fromDate", "searchCriteria.toDate",
 			"searchCriteria.version", "searchCriteria.versionType",
+			"searchCriteria.followRenames", "searchCriteria.includeLinks",
 			"$top", "$skip",
 		} {
 			if _, ok := q[key]; ok {
@@ -48,7 +48,7 @@ func TestListChangesets_NoFilters_OmitsAllParams(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListChangesets(context.Background(), "", "", "", "", "", "", 0, 0); err != nil {
+	if _, err := svc.ListChangesets(context.Background(), "", "", "", "", "", "", false, false, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -83,15 +83,11 @@ func TestListChangesets_ForwardsFilters(t *testing.T) {
 		if q.Get("$skip") != "5" {
 			t.Errorf("$skip = %q", q.Get("$skip"))
 		}
-		// Lock in the removal of the dead followRenames/includeLinks params.
-		if strings.Contains(r.URL.RawQuery, "followRenames") || strings.Contains(r.URL.RawQuery, "includeLinks") {
-			t.Errorf("query must not contain followRenames or includeLinks, got %q", r.URL.RawQuery)
-		}
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"changesetId":42,"comment":"fix","createdDate":"2024-01-15T00:00:00Z"}]}`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListChangesets(context.Background(), "$/proj/file.txt", "jdoe", "2024-01-01", "2024-02-01", "42", "changeset", 10, 5)
+	out, err := svc.ListChangesets(context.Background(), "$/proj/file.txt", "jdoe", "2024-01-01", "2024-02-01", "42", "changeset", false, false, 10, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,27 +96,40 @@ func TestListChangesets_ForwardsFilters(t *testing.T) {
 	}
 }
 
-// Regression test: followRenames and includeLinks were removed from
-// ListChangesets because they don't exist on the "Changesets - Get
-// Changesets" endpoint's searchCriteria. This asserts the query never
-// contains those keys regardless of which real filters are set.
-func TestListChangesets_NeverSendsDeadParams(t *testing.T) {
+// searchCriteria.followRenames and searchCriteria.includeLinks are real,
+// documented parameters of this endpoint at api-version 7.1 (confirmed
+// against Microsoft's REST API docs); this locks in that they're actually
+// forwarded rather than silently dropped.
+func TestListChangesets_ForwardsFollowRenamesAndIncludeLinks(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		raw := r.URL.RawQuery
-		if strings.Contains(raw, "searchCriteria.followRenames") {
-			t.Errorf("query must not contain searchCriteria.followRenames, got %q", raw)
+		q := r.URL.Query()
+		if q.Get("searchCriteria.followRenames") != "true" {
+			t.Errorf("searchCriteria.followRenames = %q, want true", q.Get("searchCriteria.followRenames"))
 		}
-		if strings.Contains(raw, "followRenames") {
-			t.Errorf("query must not contain followRenames at all, got %q", raw)
-		}
-		if strings.Contains(raw, "includeLinks") {
-			t.Errorf("query must not contain includeLinks, got %q", raw)
+		if q.Get("searchCriteria.includeLinks") != "true" {
+			t.Errorf("searchCriteria.includeLinks = %q, want true", q.Get("searchCriteria.includeLinks"))
 		}
 		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListChangesets(context.Background(), "$/proj", "jdoe", "2024-01-01", "2024-02-01", "42", "changeset", 10, 5); err != nil {
+	if _, err := svc.ListChangesets(context.Background(), "$/proj", "jdoe", "2024-01-01", "2024-02-01", "42", "changeset", true, true, 10, 5); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// When false (the zero value), neither param should be sent at all.
+func TestListChangesets_OmitsFollowRenamesAndIncludeLinksWhenFalse(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Has("searchCriteria.followRenames") || q.Has("searchCriteria.includeLinks") {
+			t.Errorf("expected no followRenames/includeLinks params, got %q", r.URL.RawQuery)
+		}
+		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
+	})
+	defer srv.Close()
+
+	if _, err := svc.ListChangesets(context.Background(), "$/proj", "jdoe", "2024-01-01", "2024-02-01", "42", "changeset", false, false, 10, 5); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -138,7 +147,7 @@ func TestListChangesets_TopSkipZero_Omitted(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListChangesets(context.Background(), "", "", "", "", "", "", 0, 0); err != nil {
+	if _, err := svc.ListChangesets(context.Background(), "", "", "", "", "", "", false, false, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -150,7 +159,7 @@ func TestListChangesets_Error(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.ListChangesets(context.Background(), "", "", "", "", "", "", 0, 0); err == nil {
+	if _, err := svc.ListChangesets(context.Background(), "", "", "", "", "", "", false, false, 0, 0); err == nil {
 		t.Fatal("expected error")
 	}
 }

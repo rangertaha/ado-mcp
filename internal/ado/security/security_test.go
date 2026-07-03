@@ -28,13 +28,18 @@ func newTestService(t *testing.T, h http.HandlerFunc) (*service, *httptest.Serve
 
 // --- ListNamespaces ---
 
+// The real "Security Namespaces - Query" endpoint takes the namespace ID as
+// a URL path segment (.../securitynamespaces/{id}), not a query parameter --
+// confirmed against Microsoft's REST API docs. A query parameter would be
+// silently ignored by the real API, returning every namespace instead of
+// just the one requested.
 func TestListNamespaces_ForwardsNamespaceIDWhenSet(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/_apis/securitynamespaces" {
+		if r.Method != http.MethodGet || r.URL.Path != "/_apis/securitynamespaces/ns-1" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if got := r.URL.Query().Get("namespaceId"); got != "ns-1" {
-			t.Errorf("namespaceId = %q", got)
+		if r.URL.Query().Has("namespaceId") {
+			t.Errorf("namespaceId must not be sent as a query param, got %q", r.URL.RawQuery)
 		}
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"namespaceId":"ns-1","name":"Git Repositories","displayName":"Git"}]}`))
 	})
@@ -51,8 +56,8 @@ func TestListNamespaces_ForwardsNamespaceIDWhenSet(t *testing.T) {
 
 func TestListNamespaces_OmitsNamespaceIDWhenUnset(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Has("namespaceId") {
-			t.Errorf("expected namespaceId to be absent, query = %q", r.URL.RawQuery)
+		if r.URL.Path != "/_apis/securitynamespaces" {
+			t.Errorf("expected the bare (unscoped) path, got %q", r.URL.Path)
 		}
 		_, _ = w.Write([]byte(`{"count":2,"value":[{"namespaceId":"ns-1","name":"A"},{"namespaceId":"ns-2","name":"B"}]}`))
 	})
@@ -278,11 +283,31 @@ func TestRemoveAccessControlLists_ForwardsTokensWhenSet(t *testing.T) {
 		if got := r.URL.Query().Get("tokens"); got != "repoV2/proj-1,repoV2/proj-2" {
 			t.Errorf("tokens = %q", got)
 		}
+		if r.URL.Query().Has("recurse") {
+			t.Errorf("expected recurse to be absent when false, query = %q", r.URL.RawQuery)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	defer srv.Close()
 
-	if err := svc.RemoveAccessControlLists(context.Background(), "ns-1", "repoV2/proj-1,repoV2/proj-2"); err != nil {
+	if err := svc.RemoveAccessControlLists(context.Background(), "ns-1", "repoV2/proj-1,repoV2/proj-2", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// recurse is a real, documented parameter (confirmed against Microsoft's
+// REST API docs): "if true and this is a hierarchical namespace, also
+// remove child ACLs of the specified tokens."
+func TestRemoveAccessControlLists_ForwardsRecurse(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("recurse"); got != "true" {
+			t.Errorf("recurse = %q, want true", got)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	defer srv.Close()
+
+	if err := svc.RemoveAccessControlLists(context.Background(), "ns-1", "tok-1", true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -296,7 +321,7 @@ func TestRemoveAccessControlLists_OmitsTokensWhenUnset(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if err := svc.RemoveAccessControlLists(context.Background(), "ns-1", ""); err != nil {
+	if err := svc.RemoveAccessControlLists(context.Background(), "ns-1", "", false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -310,7 +335,7 @@ func TestRemoveAccessControlLists_EscapesNamespaceIDInPath(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if err := svc.RemoveAccessControlLists(context.Background(), "ns with space", ""); err != nil {
+	if err := svc.RemoveAccessControlLists(context.Background(), "ns with space", "", false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -321,7 +346,7 @@ func TestRemoveAccessControlLists_PropagatesAPIError(t *testing.T) {
 	})
 	defer srv.Close()
 
-	err := svc.RemoveAccessControlLists(context.Background(), "ns-1", "tok-1")
+	err := svc.RemoveAccessControlLists(context.Background(), "ns-1", "tok-1", false)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

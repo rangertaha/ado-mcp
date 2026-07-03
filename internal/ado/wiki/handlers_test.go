@@ -354,7 +354,7 @@ func TestHandler_getPageStats_WiresAllFields(t *testing.T) {
 		if r.URL.Query().Get("pageViewsForDays") != "30" {
 			t.Errorf("pageViewsForDays = %q", r.URL.Query().Get("pageViewsForDays"))
 		}
-		_, _ = w.Write([]byte(`{"count":5}`))
+		_, _ = w.Write([]byte(`{"id":42,"path":"/Home","viewStats":[{"day":"2026-06-01T00:00:00","count":5}]}`))
 	})
 	defer srv.Close()
 
@@ -364,7 +364,7 @@ func TestHandler_getPageStats_WiresAllFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out == nil || out.Count != 5 {
+	if out == nil || out.TotalViews != 5 {
 		t.Errorf("stats = %+v", out)
 	}
 }

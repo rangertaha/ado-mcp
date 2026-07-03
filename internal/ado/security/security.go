@@ -40,13 +40,20 @@ type AccessControlList struct {
 
 // ListNamespaces returns the security namespaces in the organization,
 // optionally filtered to a single namespace by ID.
+//
+// The real "Security Namespaces - Query" endpoint takes securityNamespaceId
+// as a URL path segment (GET .../_apis/securitynamespaces/{id}), not a query
+// parameter -- confirmed against Microsoft's REST API docs. Sending it as a
+// query parameter (the previous behavior) is silently ignored by the real
+// API, so a filtered call returned every namespace instead of just the one
+// requested.
 func (s *service) ListNamespaces(ctx context.Context, namespaceID string) ([]SecurityNamespace, error) {
-	q := url.Values{}
+	path := "/_apis/securitynamespaces"
 	if namespaceID != "" {
-		q.Set("namespaceId", namespaceID)
+		path += "/" + url.PathEscape(namespaceID)
 	}
 	var out client.List[SecurityNamespace]
-	if err := s.c.Org.GetJSON(ctx, "/_apis/securitynamespaces", q, &out); err != nil {
+	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
 		return nil, err
 	}
 	return out.Value, nil
@@ -91,11 +98,15 @@ func (s *service) SetAccessControlEntries(ctx context.Context, namespaceID strin
 }
 
 // RemoveAccessControlLists removes the access control lists for the given
-// tokens within a security namespace.
-func (s *service) RemoveAccessControlLists(ctx context.Context, namespaceID, tokens string) error {
+// tokens within a security namespace. When recurse is true and the namespace
+// is hierarchical, child ACLs of the specified tokens are also removed.
+func (s *service) RemoveAccessControlLists(ctx context.Context, namespaceID, tokens string, recurse bool) error {
 	q := url.Values{}
 	if tokens != "" {
 		q.Set("tokens", tokens)
+	}
+	if recurse {
+		q.Set("recurse", strconv.FormatBool(recurse))
 	}
 	path := "/_apis/accesscontrollists/" + url.PathEscape(namespaceID)
 	return s.c.Org.Delete(ctx, path, q, nil)

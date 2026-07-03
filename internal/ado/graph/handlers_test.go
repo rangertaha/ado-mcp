@@ -23,6 +23,7 @@ func TestHandler_listUsers_ForwardsFilters(t *testing.T) {
 		if q.Get("continuationToken") != "tok-users" {
 			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next-users")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"subjectKind":"user","displayName":"Jane Doe"}]}`))
 	})
 	defer srv.Close()
@@ -32,7 +33,10 @@ func TestHandler_listUsers_ForwardsFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].DisplayName != "Jane Doe" {
-		t.Errorf("ListResult = %+v", out)
+		t.Errorf("PagedListResult = %+v", out)
+	}
+	if out.ContinuationToken != "tok-next-users" {
+		t.Errorf("ContinuationToken = %q, want %q (must surface the header token so callers can page)", out.ContinuationToken, "tok-next-users")
 	}
 }
 
@@ -58,6 +62,7 @@ func TestHandler_listGroups_ForwardsFilters(t *testing.T) {
 		if q.Get("continuationToken") != "tok-groups" {
 			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
 		}
+		w.Header().Set("X-MS-ContinuationToken", "tok-next-groups")
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"subjectKind":"group","displayName":"Contributors"}]}`))
 	})
 	defer srv.Close()
@@ -67,7 +72,10 @@ func TestHandler_listGroups_ForwardsFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].DisplayName != "Contributors" {
-		t.Errorf("ListResult = %+v", out)
+		t.Errorf("PagedListResult = %+v", out)
+	}
+	if out.ContinuationToken != "tok-next-groups" {
+		t.Errorf("ContinuationToken = %q, want %q (must surface the header token so callers can page)", out.ContinuationToken, "tok-next-groups")
 	}
 }
 

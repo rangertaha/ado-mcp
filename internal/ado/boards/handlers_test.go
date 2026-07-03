@@ -49,7 +49,7 @@ func TestHandler_listBacklogWorkItems_WiresFields(t *testing.T) {
 		if r.URL.Path != "/proj1/team1/_apis/work/backlogs/Stories/workItems" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":1,"value":[{"target":{"id":1}}]}`))
+		_, _ = w.Write([]byte(`{"workItems":[{"target":{"id":1}}]}`))
 	})
 	defer srv.Close()
 
@@ -106,7 +106,7 @@ func TestHandler_getIterationCapacity_WiresFields(t *testing.T) {
 		if r.URL.Path != "/proj1/team1/_apis/work/teamsettings/iterations/it1/capacities" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"count":1,"value":[{"teamMember":{"id":"u1"}}]}`))
+		_, _ = w.Write([]byte(`{"teamMembers":[{"teamMember":{"id":"u1"}}],"totalCapacityPerDay":4,"totalDaysOff":1}`))
 	})
 	defer srv.Close()
 
@@ -116,8 +116,11 @@ func TestHandler_getIterationCapacity_WiresFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Count != 1 || out.Items[0].TeamMember == nil {
-		t.Errorf("ListResult = %+v", out)
+	if len(out.TeamMembers) != 1 || out.TeamMembers[0].TeamMember == nil {
+		t.Errorf("got %+v", out)
+	}
+	if out.TotalCapacityPerDay != 4 || out.TotalDaysOff != 1 {
+		t.Errorf("totals not decoded: %+v", out)
 	}
 }
 

@@ -511,7 +511,9 @@ func TestGetPageStats_ForwardsDays(t *testing.T) {
 		if r.URL.Query().Get("pageViewsForDays") != "30" {
 			t.Errorf("pageViewsForDays = %q", r.URL.Query().Get("pageViewsForDays"))
 		}
-		_, _ = w.Write([]byte(`{"count":5}`))
+		// Real Azure DevOps shape (WikiPageDetail): id/path plus a per-day
+		// viewStats breakdown -- no top-level count field.
+		_, _ = w.Write([]byte(`{"id":42,"path":"/Home","viewStats":[{"day":"2026-06-01T00:00:00","count":2},{"day":"2026-06-02T00:00:00","count":3}]}`))
 	})
 	defer srv.Close()
 
@@ -519,8 +521,11 @@ func TestGetPageStats_ForwardsDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Count != 5 {
+	if st.TotalViews != 5 {
 		t.Errorf("got %+v", st)
+	}
+	if len(st.ViewStats) != 2 || st.ViewStats[0].Count != 2 || st.ViewStats[1].Day != "2026-06-02T00:00:00" {
+		t.Errorf("viewStats not decoded: %+v", st.ViewStats)
 	}
 }
 
@@ -529,7 +534,7 @@ func TestGetPageStats_OmitsDaysWhenZero(t *testing.T) {
 		if _, present := r.URL.Query()["pageViewsForDays"]; present {
 			t.Errorf("pageViewsForDays should be absent, got %q", r.URL.Query().Get("pageViewsForDays"))
 		}
-		_, _ = w.Write([]byte(`{"count":0}`))
+		_, _ = w.Write([]byte(`{"id":42,"path":"/Home"}`))
 	})
 	defer srv.Close()
 

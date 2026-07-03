@@ -83,12 +83,13 @@ type Contributor struct {
 
 // Stats is a contribution report for a scope (repo, project, or org).
 type Stats struct {
-	Scope          string        `json:"scope" jsonschema:"what was analyzed, e.g. repo:Foo or project:Bar or org"`
-	Repositories   int           `json:"repositories" jsonschema:"number of repositories scanned"`
-	SkippedRepos   int           `json:"skippedRepos" jsonschema:"repositories skipped because their commits could not be read"`
-	CommitsScanned int           `json:"commitsScanned" jsonschema:"total commits examined"`
-	Truncated      bool          `json:"truncated" jsonschema:"true if a scan limit was hit and coverage is partial"`
-	Contributors   []Contributor `json:"contributors" jsonschema:"contributors sorted by commit count, descending"`
+	Scope           string        `json:"scope" jsonschema:"what was analyzed, e.g. repo:Foo or project:Bar or org"`
+	Repositories    int           `json:"repositories" jsonschema:"number of repositories scanned"`
+	SkippedRepos    int           `json:"skippedRepos" jsonschema:"repositories skipped because their commits could not be read"`
+	SkippedProjects int           `json:"skippedProjects,omitempty" jsonschema:"org-level scans only: projects skipped entirely because their repository list could not be read (e.g. no access); their contributors are excluded from this report"`
+	CommitsScanned  int           `json:"commitsScanned" jsonschema:"total commits examined"`
+	Truncated       bool          `json:"truncated" jsonschema:"true if a scan limit was hit and coverage is partial"`
+	Contributors    []Contributor `json:"contributors" jsonschema:"contributors sorted by commit count, descending"`
 }
 
 // aggregator accumulates per-author totals keyed by email (falling back to name).
@@ -259,11 +260,17 @@ func (s *service) OrgStats(ctx context.Context, fromDate, toDate string, maxComm
 	}
 	agg := newAggregator()
 	truncated := false
-	repoCount, skipped := 0, 0
+	repoCount, skipped, skippedProjects := 0, 0, 0
 	for _, p := range projects {
 		repos, err := s.listRepos(ctx, p.ID)
 		if err != nil {
-			continue // skip a project whose repos can't be listed
+			// Skip a project whose repos can't be listed (e.g. no access)
+			// rather than abort the whole org scan, but -- unlike an
+			// unreadable individual repo -- account for it explicitly:
+			// silently dropping a whole project would otherwise make an
+			// incomplete org survey look complete.
+			skippedProjects++
+			continue
 		}
 		for _, r := range repos {
 			repoCount++
@@ -277,5 +284,6 @@ func (s *service) OrgStats(ctx context.Context, fromDate, toDate string, maxComm
 	}
 	st := agg.result("org", repoCount, truncated)
 	st.SkippedRepos = skipped
+	st.SkippedProjects = skippedProjects
 	return st, nil
 }

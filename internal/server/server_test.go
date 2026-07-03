@@ -61,6 +61,17 @@ func TestList(t *testing.T) {
 	}
 }
 
+func TestPagedList(t *testing.T) {
+	pr := PagedList([]int{1, 2, 3}, "next-token")
+	if pr.Count != 3 || len(pr.Items) != 3 || pr.ContinuationToken != "next-token" {
+		t.Errorf("PagedList() = %+v, want count 3 and token %q", pr, "next-token")
+	}
+	empty := PagedList([]int{}, "")
+	if empty.Count != 0 || empty.ContinuationToken != "" {
+		t.Errorf("PagedList() with no token = %+v, want empty token", empty)
+	}
+}
+
 func TestReadOnly(t *testing.T) {
 	if s := New("test", "v0", true); !s.ReadOnly() {
 		t.Error("ReadOnly() = false, want true")

@@ -250,6 +250,12 @@ func TestOrgStats_AggregatesAcrossProjectsAndRepos(t *testing.T) {
 	if st.Scope != "org" || st.Repositories != 1 || st.CommitsScanned != 1 {
 		t.Errorf("got %+v", st)
 	}
+	// p2's repo list failed entirely: that must be visible in the report
+	// (not just silently dropped) so a caller doesn't mistake a partial org
+	// survey for a complete one.
+	if st.SkippedProjects != 1 {
+		t.Errorf("SkippedProjects = %d, want 1 (p2's repo list failed)", st.SkippedProjects)
+	}
 }
 
 func TestOrgStats_ListProjectsError(t *testing.T) {

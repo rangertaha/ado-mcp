@@ -15,11 +15,8 @@ import (
 
 func TestHandler_listNamespaces_ForwardsFieldAndWrapsList(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/_apis/securitynamespaces" {
+		if r.Method != http.MethodGet || r.URL.Path != "/_apis/securitynamespaces/ns-42" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
-		}
-		if got := r.URL.Query().Get("namespaceId"); got != "ns-42" {
-			t.Errorf("namespaceId = %q", got)
 		}
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"namespaceId":"ns-42","name":"Git","displayName":"Git Repositories"}]}`))
 	})
@@ -149,11 +146,14 @@ func TestHandler_removeAccessControlLists_ForwardsTokensAndReturnsEmptyStruct(t 
 		if got := r.URL.Query().Get("tokens"); got != "repoV2/proj-1,repoV2/proj-2" {
 			t.Errorf("tokens = %q", got)
 		}
+		if got := r.URL.Query().Get("recurse"); got != "true" {
+			t.Errorf("recurse = %q, want true", got)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	defer srv.Close()
 
-	in := RemoveAccessControlListsInput{NamespaceID: "ns-5", Tokens: "repoV2/proj-1,repoV2/proj-2"}
+	in := RemoveAccessControlListsInput{NamespaceID: "ns-5", Tokens: "repoV2/proj-1,repoV2/proj-2", Recurse: true}
 	_, out, err := svc.removeAccessControlLists(context.Background(), nil, in)
 	if err != nil {
 		t.Fatal(err)

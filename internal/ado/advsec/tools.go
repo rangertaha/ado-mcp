@@ -16,7 +16,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	svc := &service{c: c}
 
 	server.Register(s, server.ToolDef{Name: "advsec_list_alerts", Title: "List security alerts",
-		Description: "List Azure DevOps Advanced Security alerts for a repository, optionally filtered by alert type (code, secret or dependency), state, severity, git ref, or restricted to the default branch, and paged via a continuation token."}, svc.listAlerts)
+		Description: "List Azure DevOps Advanced Security alerts for a repository, optionally filtered by alert type (code, secret or dependency), state, severity, git ref, or restricted to the default branch. Returns a continuationToken to fetch the next page when more alerts exist."}, svc.listAlerts)
 
 	server.Register(s, server.ToolDef{Name: "advsec_get_alert", Title: "Get security alert",
 		Description: "Get a single Azure DevOps Advanced Security alert by its numeric ID."}, svc.getAlert)
@@ -47,9 +47,9 @@ type GetAlertInput struct {
 
 // --- Tool handlers ---
 
-func (s *service) listAlerts(ctx context.Context, _ *mcp.CallToolRequest, in ListAlertsInput) (*mcp.CallToolResult, server.ListResult[Alert], error) {
-	out, err := s.ListAlerts(ctx, in.Project, in.Repository, in.AlertType, in.States, in.Severities, in.Ref, in.OnlyDefaultBranch, in.ContinuationToken, in.Top)
-	return nil, server.List(out), err
+func (s *service) listAlerts(ctx context.Context, _ *mcp.CallToolRequest, in ListAlertsInput) (*mcp.CallToolResult, server.PagedListResult[Alert], error) {
+	out, token, err := s.ListAlerts(ctx, in.Project, in.Repository, in.AlertType, in.States, in.Severities, in.Ref, in.OnlyDefaultBranch, in.ContinuationToken, in.Top)
+	return nil, server.PagedList(out, token), err
 }
 
 func (s *service) getAlert(ctx context.Context, _ *mcp.CallToolRequest, in GetAlertInput) (*mcp.CallToolResult, *Alert, error) {

@@ -53,16 +53,23 @@ func TestListAlerts_ForwardsFilters(t *testing.T) {
 		if q.Get("top") != "5" {
 			t.Errorf("top = %q", q.Get("top"))
 		}
-		_, _ = w.Write([]byte(`{"count":1,"value":[{"alertId":1,"title":"a","alertType":"code","state":"active","severity":"high"}]}`))
+		// Real Azure DevOps shape: a plain top-level array, not a
+		// {"count","value"} envelope. The next-page token comes back on the
+		// X-MS-ContinuationToken response header.
+		w.Header().Set("X-MS-ContinuationToken", "tok-next")
+		_, _ = w.Write([]byte(`[{"alertId":1,"title":"a","alertType":"code","state":"active","severity":"high"}]`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListAlerts(context.Background(), "proj", "repo", "code", "active", "high", "refs/heads/main", true, "tok-1", 5)
+	out, token, err := svc.ListAlerts(context.Background(), "proj", "repo", "code", "active", "high", "refs/heads/main", true, "tok-1", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].AlertID != 1 || out[0].Title != "a" || out[0].AlertType != "code" || out[0].State != "active" || out[0].Severity != "high" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-next" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-next")
 	}
 }
 
@@ -77,16 +84,19 @@ func TestListAlerts_OmitsUnsetFilters(t *testing.T) {
 				t.Errorf("expected %q to be absent, got %q", key, q.Get(key))
 			}
 		}
-		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
+		_, _ = w.Write([]byte(`[]`))
 	})
 	defer srv.Close()
 
-	out, err := svc.ListAlerts(context.Background(), "proj", "repo", "", "", "", "", false, "", 0)
+	out, token, err := svc.ListAlerts(context.Background(), "proj", "repo", "", "", "", "", false, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 0 {
 		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty (no more pages)", token)
 	}
 }
 
@@ -97,7 +107,7 @@ func TestListAlerts_ErrorPath(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.ListAlerts(context.Background(), "proj", "repo", "", "", "", "", false, "", 0)
+	out, _, err := svc.ListAlerts(context.Background(), "proj", "repo", "", "", "", "", false, "", 0)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

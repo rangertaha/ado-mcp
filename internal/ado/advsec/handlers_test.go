@@ -41,7 +41,8 @@ func TestHandler_listAlerts_ForwardsAllFilters(t *testing.T) {
 		if q.Get("top") != "7" {
 			t.Errorf("top = %q", q.Get("top"))
 		}
-		_, _ = w.Write([]byte(`{"count":1,"value":[{"alertId":9,"title":"handler alert","alertType":"secret","state":"dismissed","severity":"critical"}]}`))
+		w.Header().Set("X-MS-ContinuationToken", "tok-handler-next")
+		_, _ = w.Write([]byte(`[{"alertId":9,"title":"handler alert","alertType":"secret","state":"dismissed","severity":"critical"}]`))
 	})
 	defer srv.Close()
 
@@ -60,7 +61,10 @@ func TestHandler_listAlerts_ForwardsAllFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.Count != 1 || len(out.Items) != 1 || out.Items[0].AlertID != 9 || out.Items[0].Title != "handler alert" {
-		t.Errorf("ListResult = %+v", out)
+		t.Errorf("PagedListResult = %+v", out)
+	}
+	if out.ContinuationToken != "tok-handler-next" {
+		t.Errorf("ContinuationToken = %q, want %q", out.ContinuationToken, "tok-handler-next")
 	}
 }
 

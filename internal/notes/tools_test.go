@@ -436,6 +436,41 @@ func TestHandlers_PullSevenPace_CreatesNotesFromWorkLogs(t *testing.T) {
 	}
 }
 
+// If saving one worklog as a note fails, pullSevenPace must keep processing
+// the rest and report the failure in the output rather than aborting the
+// whole call: an all-or-nothing abort would discard which worklogs had
+// already been saved, and the caller has no way to retry only the failures
+// (there's no 7pace record ID to dedupe against), so a naive re-run of the
+// same filter would recreate the ones that already succeeded as duplicates.
+func TestHandlers_PullSevenPace_ContinuesPastPerRecordFailures(t *testing.T) {
+	h, srv := newTestHandlersWithSevenPace(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"value":[
+			{"Timestamp":"2026-06-29T09:00:00Z","Length":3600,"Comment":"first"},
+			{"Timestamp":"2026-06-29T10:00:00Z","Length":1800,"Comment":"second"}
+		]}`))
+	})
+	defer srv.Close()
+
+	sqlDB, err := h.store.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, out, err := h.pullSevenPace(context.Background(), nil, PullSevenPaceInput{})
+	if err != nil {
+		t.Fatalf("pullSevenPace returned a top-level error: %v", err)
+	}
+	if len(out.Errors) != 2 {
+		t.Fatalf("Errors = %+v, want 2 entries (one per worklog whose Add failed)", out.Errors)
+	}
+	if len(out.Created) != 0 {
+		t.Errorf("Created = %+v, want none", out.Created)
+	}
+}
+
 func timePtr(t *testing.T, s string) *time.Time {
 	t.Helper()
 	tm := mustTime(t, s)

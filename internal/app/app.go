@@ -6,6 +6,7 @@
 package app
 
 import (
+	"errors"
 	"log"
 	"os"
 
@@ -108,6 +109,9 @@ func Assemble(cfg *config.Config, version string) (*server.Server, func(), error
 // store. It is shared by the assembled server and the `ado note` CLI commands
 // so both open the store the same way.
 func OpenJournal(cfg *config.Config) (*notes.Store, error) {
+	if cfg.DataDir == "" {
+		return nil, errors.New("data directory could not be resolved")
+	}
 	if err := cfg.EnsureDirs(); err != nil {
 		return nil, err
 	}

@@ -4,12 +4,14 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rangertaha/ado-mcp/internal/config"
+	"github.com/rangertaha/ado-mcp/internal/notes"
 )
 
 // testConfig builds a minimal valid *config.Config backed by a temp directory,
@@ -130,6 +132,21 @@ func TestAssemble_NotesSevenPaceSyncIndependentOfSevenPaceToolsetFilter(t *testi
 	}
 	if names["sevenpace_list_worklogs"] {
 		t.Error("expected sevenpace_list_worklogs NOT to be registered since the sevenpace toolset is filtered out")
+	}
+}
+
+// If DataDir can't be resolved, OpenJournal must fail rather than silently
+// falling through to EnsureDirs's empty-DataDir no-op and creating the notes
+// database at a relative path in the process's current working directory.
+func TestOpenJournal_ErrorsWhenDataDirEmpty(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	cfg := &config.Config{}
+	if _, err := OpenJournal(cfg); err == nil {
+		t.Fatal("expected an error when DataDir is empty")
+	}
+	if _, err := os.Stat(notes.DBPath("")); err == nil {
+		t.Fatal("OpenJournal must not create a notes database in the working directory")
 	}
 }
 

@@ -74,9 +74,10 @@ type PullSevenPaceInput struct {
 
 // PullSevenPaceOutput reports the notes created from a 7pace pull.
 type PullSevenPaceOutput struct {
-	Pulled  int    `json:"pulled" jsonschema:"number of worklogs fetched from 7pace"`
-	Created []Note `json:"created" jsonschema:"the notes created from those worklogs"`
-	Skipped int    `json:"skipped" jsonschema:"worklogs that could not be mapped to a note, e.g. an unparseable timestamp"`
+	Pulled  int      `json:"pulled" jsonschema:"number of worklogs fetched from 7pace"`
+	Created []Note   `json:"created" jsonschema:"the notes created from those worklogs"`
+	Skipped int      `json:"skipped" jsonschema:"worklogs that could not be mapped to a note, e.g. an unparseable timestamp"`
+	Errors  []string `json:"errors,omitempty" jsonschema:"errors saving individual worklogs as notes; re-running the same filter would recreate the ones already listed under created, so retry only if this is empty or after addressing the underlying issue"`
 }
 
 func (h *handlers) pullSevenPace(ctx context.Context, _ *mcp.CallToolRequest, in PullSevenPaceInput) (*mcp.CallToolResult, *PullSevenPaceOutput, error) {
@@ -103,7 +104,12 @@ func (h *handlers) pullSevenPace(ctx context.Context, _ *mcp.CallToolRequest, in
 			Summary: summary,
 		})
 		if err != nil {
-			return nil, nil, err
+			// Keep going instead of aborting: an all-or-nothing failure would
+			// discard which worklogs were already saved, and a naive retry
+			// with the same filter would recreate those as duplicates (there
+			// is no 7pace record ID stored to dedupe against).
+			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", summary, err))
+			continue
 		}
 		out.Created = append(out.Created, *n)
 	}

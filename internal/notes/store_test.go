@@ -21,6 +21,22 @@ func openTemp(t *testing.T) *Store {
 	return s
 }
 
+// Open must cap the connection pool at one connection: SQLite allows only a
+// single writer at a time, and without this cap, concurrent MCP tool calls
+// hit sporadic "database is locked" errors under load instead of simply
+// queuing through GORM's single connection (found by review, reproduced with
+// a concurrent-goroutine stress test at ~50 concurrent writers).
+func TestOpen_LimitsToSingleConnection(t *testing.T) {
+	s := openTemp(t)
+	sqlDB, err := s.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sqlDB.Stats().MaxOpenConnections; got != 1 {
+		t.Errorf("MaxOpenConnections = %d, want 1", got)
+	}
+}
+
 func mustTime(t *testing.T, s string) time.Time {
 	t.Helper()
 	tm, err := time.Parse(time.RFC3339, s)
@@ -114,6 +130,38 @@ func TestStore_ListFilter_SearchMatchesBody(t *testing.T) {
 	}
 	if len(out) != 1 || out[0].Summary != "short" {
 		t.Errorf("body search = %+v", out)
+	}
+}
+
+// SQLite's LIKE treats '%' and '_' in the pattern as wildcards. A literal
+// search term containing either must not spuriously match unrelated rows --
+// found by review, since the filter previously built its LIKE pattern from
+// the caller's substring without escaping it.
+func TestStore_ListFilter_SearchEscapesLikeWildcards(t *testing.T) {
+	s := openTemp(t)
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "progress 50%_done"})
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "progressX50Xdone unrelated"})
+
+	out, err := s.List(ListFilter{Search: "50%_done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || out[0].Summary != "progress 50%_done" {
+		t.Errorf("search with literal %%/_ = %+v, want only the exact match", out)
+	}
+}
+
+func TestStore_ListFilter_UserEscapesLikeWildcards(t *testing.T) {
+	s := openTemp(t)
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "a", Users: "bob_smith"})
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "b", Users: "bobXsmith"})
+
+	out, err := s.List(ListFilter{User: "bob_smith"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || out[0].Users != "bob_smith" {
+		t.Errorf("user filter with literal _ = %+v, want only the exact match", out)
 	}
 }
 

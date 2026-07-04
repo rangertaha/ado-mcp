@@ -317,6 +317,27 @@ func TestListCommits_ForwardsAllFiltersWithSearchCriteriaPrefix(t *testing.T) {
 	}
 }
 
+// TestListCommits_NormalizesFullyQualifiedBranchRef guards against feeding a
+// full ref name -- e.g. Repository.DefaultBranch or a PullRequest's
+// sourceRefName/targetRefName, both "refs/heads/..." -- straight into
+// searchCriteria.itemVersion.version, which Azure DevOps expects as a bare
+// branch name. Without normalization this silently fails to match any
+// branch, exactly the flow the review_pr and explore_repo prompts direct an
+// agent through (get the PR/repo, then list commits on its branch).
+func TestListCommits_NormalizesFullyQualifiedBranchRef(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("searchCriteria.itemVersion.version"); got != "feature/x" {
+			t.Errorf("searchCriteria.itemVersion.version = %q, want %q (not the unnormalized full ref)", got, "feature/x")
+		}
+		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
+	})
+	defer srv.Close()
+
+	if _, err := svc.ListCommits(context.Background(), "proj", "repo", "refs/heads/feature/x", "", "", "", "", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestListCommits_OmitsUnsetFilters(t *testing.T) {
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -366,6 +387,26 @@ func TestGetFile_WithBranchSetsVersionDescriptor(t *testing.T) {
 	}
 	if out.Content != "hello" {
 		t.Errorf("got %+v", out)
+	}
+}
+
+// TestGetFile_NormalizesFullyQualifiedBranchRef guards against the same
+// unnormalized-full-ref issue as ListCommits (see
+// TestListCommits_NormalizesFullyQualifiedBranchRef): versionDescriptor.version
+// must be a bare branch name even when the caller passes a full
+// "refs/heads/..." ref, as review_pr's "diff on the source branch" step does
+// with git_get_pull_request's sourceRefName.
+func TestGetFile_NormalizesFullyQualifiedBranchRef(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("versionDescriptor.version"); got != "feature/x" {
+			t.Errorf("versionDescriptor.version = %q, want %q (not the unnormalized full ref)", got, "feature/x")
+		}
+		_, _ = w.Write([]byte(`{"path":"/a.txt"}`))
+	})
+	defer srv.Close()
+
+	if _, err := svc.GetFile(context.Background(), "proj", "repo", "/a.txt", "refs/heads/feature/x"); err != nil {
+		t.Fatal(err)
 	}
 }
 

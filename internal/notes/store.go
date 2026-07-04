@@ -66,6 +66,15 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening database %s: %w", path, err)
 	}
+	// SQLite allows only one writer at a time; without this, concurrent tool
+	// calls (a real MCP client can fire several in a burst) hit sporadic
+	// "database is locked" errors instead of simply queuing, since Go's
+	// default connection pool lets multiple goroutines open separate
+	// connections to the same file. Capping the pool at one connection
+	// serializes all access through GORM instead.
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
+	}
 	if err := db.AutoMigrate(&Note{}, &Config{}); err != nil {
 		return nil, fmt.Errorf("migrating schema: %w", err)
 	}
@@ -136,14 +145,22 @@ func (s *Store) scope(f ListFilter) *gorm.DB {
 		q = q.Where("branch = ?", f.Branch)
 	}
 	if f.User != "" {
-		q = q.Where("users LIKE ?", "%"+f.User+"%")
+		q = q.Where("users LIKE ? ESCAPE '\\'", "%"+escapeLike(f.User)+"%")
 	}
 	if f.Search != "" {
-		like := "%" + f.Search + "%"
-		q = q.Where("summary LIKE ? OR body LIKE ?", like, like)
+		like := "%" + escapeLike(f.Search) + "%"
+		q = q.Where("(summary LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')", like, like)
 	}
 	return q
 }
+
+// likeEscaper escapes the characters SQLite's LIKE operator treats as
+// wildcards ('%' and '_') plus the escape character itself, so that a
+// caller's literal substring (e.g. a search term or username containing a
+// literal '%' or '_') can't be misinterpreted as a wildcard pattern.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func escapeLike(s string) string { return likeEscaper.Replace(s) }
 
 // List returns notes matching the filter, newest date first.
 func (s *Store) List(f ListFilter) ([]Note, error) {

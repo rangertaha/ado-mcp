@@ -236,10 +236,13 @@ func (s *service) ListRefs(ctx context.Context, project, repo, filter string, in
 
 // ListCommits returns commits in a repository, optionally restricted to a
 // branch, author, date range, or file/folder path, with paging via top/skip.
+// branch accepts either a bare name ("main") or a full ref ("refs/heads/main",
+// the form returned by Repository.DefaultBranch or a pull request's ref
+// names) -- see shortBranchName.
 func (s *service) ListCommits(ctx context.Context, project, repo, branch, author, fromDate, toDate, itemPath string, top, skip int) ([]Commit, error) {
 	q := url.Values{}
 	if branch != "" {
-		q.Set("searchCriteria.itemVersion.version", branch)
+		q.Set("searchCriteria.itemVersion.version", shortBranchName(branch))
 	}
 	if author != "" {
 		q.Set("searchCriteria.author", author)
@@ -267,13 +270,16 @@ func (s *service) ListCommits(ctx context.Context, project, repo, branch, author
 	return out.Value, nil
 }
 
-// GetFile returns the text content of a file at a path, optionally at a branch.
+// GetFile returns the text content of a file at a path, optionally at a
+// branch. branch accepts either a bare name ("main") or a full ref
+// ("refs/heads/main", the form returned by Repository.DefaultBranch or a pull
+// request's ref names) -- see shortBranchName.
 func (s *service) GetFile(ctx context.Context, project, repo, path, branch string) (*Item, error) {
 	q := url.Values{}
 	q.Set("path", path)
 	q.Set("includeContent", "true")
 	if branch != "" {
-		q.Set("versionDescriptor.version", branch)
+		q.Set("versionDescriptor.version", shortBranchName(branch))
 		q.Set("versionDescriptor.versionType", "branch")
 	}
 	var item Item

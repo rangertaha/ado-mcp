@@ -31,7 +31,7 @@ type QueryLogInput struct {
 
 // --- Tool handlers ---
 
-func (s *service) queryLog(ctx context.Context, _ *mcp.CallToolRequest, in QueryLogInput) (*mcp.CallToolResult, server.ListResult[AuditLogEntry], error) {
-	out, err := s.QueryLog(ctx, in.StartTime, in.EndTime, in.BatchSize, in.ContinuationToken)
-	return nil, server.List(out), err
+func (s *service) queryLog(ctx context.Context, _ *mcp.CallToolRequest, in QueryLogInput) (*mcp.CallToolResult, server.PagedListResult[AuditLogEntry], error) {
+	out, token, err := s.QueryLog(ctx, in.StartTime, in.EndTime, in.BatchSize, in.ContinuationToken)
+	return nil, server.PagedList(out, token), err
 }

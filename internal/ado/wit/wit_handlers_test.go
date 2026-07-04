@@ -4,6 +4,7 @@ package wit
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -348,7 +349,7 @@ func TestHandler_restoreWorkItem_PatchesIsDeletedFalse(t *testing.T) {
 func TestHandler_batchUpdate_BuildsRequests(t *testing.T) {
 	var reqs []map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/_apis/wit/$batch" {
+		if r.Method != http.MethodPatch || r.URL.Path != "/_apis/wit/$batch" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
@@ -432,8 +433,9 @@ func TestHandler_addRelation_WithComment(t *testing.T) {
 	}
 }
 
-func TestHandler_createAttachment_UploadsRawContent(t *testing.T) {
-	var gotCT, gotBody, gotFileName string
+func TestHandler_createAttachment_DecodesBase64AndUploadsRawBytes(t *testing.T) {
+	var gotCT, gotFileName string
+	var gotBody []byte
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/proj-1/_apis/wit/attachments" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
@@ -441,13 +443,14 @@ func TestHandler_createAttachment_UploadsRawContent(t *testing.T) {
 		gotFileName = r.URL.Query().Get("fileName")
 		gotCT = r.Header.Get("Content-Type")
 		b, _ := io.ReadAll(r.Body)
-		gotBody = string(b)
+		gotBody = b
 		_, _ = w.Write([]byte(`{"id":"att-1","url":"https://example.com/att/1"}`))
 	})
 	defer srv.Close()
 
+	content := base64.StdEncoding.EncodeToString([]byte("attachment content-1"))
 	_, out, err := svc.createAttachment(context.Background(), nil, CreateAttachmentInput{
-		Project: "proj-1", FileName: "notes-1.txt", Content: "attachment content-1",
+		Project: "proj-1", FileName: "notes-1.txt", Content: content,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -461,8 +464,8 @@ func TestHandler_createAttachment_UploadsRawContent(t *testing.T) {
 	if gotCT != "application/octet-stream" {
 		t.Errorf("content-type = %q", gotCT)
 	}
-	if gotBody != "attachment content-1" {
-		t.Errorf("body = %q", gotBody)
+	if string(gotBody) != "attachment content-1" {
+		t.Errorf("body = %q, want the decoded bytes %q", gotBody, "attachment content-1")
 	}
 }
 

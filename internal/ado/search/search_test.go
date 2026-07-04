@@ -76,7 +76,7 @@ func TestSearchCode_UsesProjectFilterKey(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/_apis/search/codesearchresults" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if v := r.URL.Query().Get("api-version"); v != "7.1-preview.1" {
+		if v := r.URL.Query().Get("api-version"); v != "7.1" {
 			t.Errorf("api-version = %q", v)
 		}
 		body = decodeBody(t, r)

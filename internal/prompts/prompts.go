@@ -117,7 +117,7 @@ Steps:
 Steps:
 1. Call wiki_get_page (project="%s", wikiId="%s", path="%s", includeContent=true) to check whether the page already exists and see current content.
 %s
-3. On my confirmation, call wiki_create_or_update_page with the path and the final Markdown content. (Note: updating an existing page may require handling a version conflict.)
+3. On my confirmation, call wiki_create_or_update_page with the path and the final Markdown content (it automatically handles the ETag/version for existing pages).
 4. Confirm the result and show the page path.`,
 				a["path"], a["wiki"], a["project"], a["project"], a["wiki"], a["path"], step2)
 		},

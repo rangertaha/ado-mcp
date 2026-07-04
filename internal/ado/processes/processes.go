@@ -17,13 +17,11 @@ import (
 // Name is the toolset name used for enable/disable filtering.
 const Name = "processes"
 
-// apiVersion is the preview API version required by the process
-// customization write endpoints (create/delete process, add work item types,
-// add fields, manage behaviors). This is a best-effort guess ("7.1-preview.2",
-// matching the generation other Azure DevOps process customization APIs in
-// this codebase commonly use, e.g. approvals/graph/extension) and may need
-// adjustment against a live org.
-const apiVersion = "7.1-preview.2"
+// apiVersion is the API version required by the process customization write
+// endpoints (create/delete process, add work item types, add fields, manage
+// behaviors) -- confirmed as plain "7.1" (not a preview suffix) against
+// Microsoft's REST API docs for Processes/Behaviors Create.
+const apiVersion = "7.1"
 
 // service wraps the Azure DevOps clients for process operations.
 type service struct {
@@ -230,9 +228,9 @@ func (s *service) AddWorkItemType(ctx context.Context, processID, name, descript
 }
 
 // CreateBehavior adds a behavior to a process. color is only included when
-// non-empty; inheritsFrom, when non-empty, is sent as the behavior's
-// inherited "inherits.behaviorRefName". extra carries any additional fields
-// the caller wants merged into the request body.
+// non-empty; inheritsFrom, when non-empty, is sent as the parent behavior's
+// ID in the "inherits" field. extra carries any additional fields the caller
+// wants merged into the request body.
 func (s *service) CreateBehavior(ctx context.Context, processID, name, color, inheritsFrom string, extra map[string]any) (*Behavior, error) {
 	body := map[string]any{
 		"name": name,
@@ -241,7 +239,12 @@ func (s *service) CreateBehavior(ctx context.Context, processID, name, color, in
 		body["color"] = color
 	}
 	if inheritsFrom != "" {
-		body["inherits"] = map[string]any{"behaviorRefName": inheritsFrom}
+		// The create request's "inherits" is the parent behavior's ID as a
+		// plain string (e.g. "System.PortfolioBacklogBehavior") -- confirmed
+		// against Microsoft's REST API docs. The nested
+		// {"behaviorRefName": ...} object is the *response* shape
+		// (ProcessBehaviorReference), not the request shape.
+		body["inherits"] = inheritsFrom
 	}
 	for k, v := range extra {
 		body[k] = v

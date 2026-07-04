@@ -102,11 +102,23 @@ func (s *service) GetVariableGroup(ctx context.Context, project string, groupID 
 	return &out, nil
 }
 
-// CreateVariableGroup creates a variable group within a project from a raw body.
+// CreateVariableGroup creates a variable group within a project from a raw
+// body. Unlike ListVariableGroups/GetVariableGroup, the real "Variablegroups
+// - Add" endpoint is organization-scoped with no project path segment --
+// confirmed against Microsoft's REST API docs, whose URI Parameters table
+// lists only organization/api-version. Project scoping instead happens via
+// the body's variableGroupProjectReferences field, so this populates it from
+// project when the caller hasn't already supplied one.
 func (s *service) CreateVariableGroup(ctx context.Context, project string, body map[string]any) (*VariableGroup, error) {
+	if _, ok := body["variableGroupProjectReferences"]; !ok && project != "" {
+		ref := map[string]any{"projectReference": map[string]any{"name": project}}
+		if name, ok := body["name"].(string); ok {
+			ref["name"] = name
+		}
+		body["variableGroupProjectReferences"] = []map[string]any{ref}
+	}
 	var out VariableGroup
-	path := fmt.Sprintf("/%s/_apis/distributedtask/variablegroups", url.PathEscape(project))
-	if err := s.c.Org.PostJSON(ctx, path, nil, body, &out); err != nil {
+	if err := s.c.Org.PostJSON(ctx, "/_apis/distributedtask/variablegroups", nil, body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

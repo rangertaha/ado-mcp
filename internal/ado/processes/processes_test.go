@@ -644,6 +644,9 @@ func TestCreateBehavior_PostsMinimalBodyWhenOptionalFieldsEmpty(t *testing.T) {
 	}
 }
 
+// The create request's "inherits" field is the parent behavior's ID as a
+// plain string, confirmed against Microsoft's REST API docs -- the nested
+// {"behaviorRefName": ...} object is only the shape of the *response*.
 func TestCreateBehavior_IncludesColorAndInheritsWhenSet(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -660,12 +663,8 @@ func TestCreateBehavior_IncludesColorAndInheritsWhenSet(t *testing.T) {
 	if body["color"] != "00ff00" {
 		t.Errorf("body = %v", body)
 	}
-	inherits, ok := body["inherits"].(map[string]any)
-	if !ok {
-		t.Fatalf("expected inherits to be an object, body = %v", body)
-	}
-	if inherits["behaviorRefName"] != "Custom.BaseBehavior" {
-		t.Errorf("inherits = %v", inherits)
+	if body["inherits"] != "Custom.BaseBehavior" {
+		t.Errorf("inherits = %v, want the plain string %q", body["inherits"], "Custom.BaseBehavior")
 	}
 }
 
@@ -1101,9 +1100,8 @@ func TestHandler_createBehavior_ForwardsAllFields(t *testing.T) {
 	if body["color"] != "00ff00" || body["rank"] != float64(3) {
 		t.Errorf("body = %v", body)
 	}
-	inherits, ok := body["inherits"].(map[string]any)
-	if !ok || inherits["behaviorRefName"] != "Custom.BaseBehavior" {
-		t.Errorf("inherits = %v", body["inherits"])
+	if body["inherits"] != "Custom.BaseBehavior" {
+		t.Errorf("inherits = %v, want the plain string %q", body["inherits"], "Custom.BaseBehavior")
 	}
 }
 

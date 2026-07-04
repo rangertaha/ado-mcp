@@ -52,7 +52,7 @@ type AuditLogResult struct {
 // entries per page. continuationToken, when non-empty, resumes paging past a
 // previous batch. It returns the decorated audit log entries for the page;
 // note that more pages may exist (see AuditLogResult.HasMore).
-func (s *service) QueryLog(ctx context.Context, startTime, endTime string, batchSize int, continuationToken string) ([]AuditLogEntry, error) {
+func (s *service) QueryLog(ctx context.Context, startTime, endTime string, batchSize int, continuationToken string) ([]AuditLogEntry, string, error) {
 	q := url.Values{}
 	if startTime != "" {
 		q.Set("startTime", startTime)
@@ -68,7 +68,13 @@ func (s *service) QueryLog(ctx context.Context, startTime, endTime string, batch
 	}
 	var out AuditLogResult
 	if err := s.c.Audit.GetJSON(ctx, "/_apis/audit/auditlog", q, &out); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return out.DecoratedAuditLogEntries, nil
+	// Unlike the header-based continuation tokens used elsewhere in this
+	// codebase, the audit log's next-page token comes back in the response
+	// body itself (AuditLogResult.ContinuationToken), alongside hasMore.
+	if !out.HasMore {
+		return out.DecoratedAuditLogEntries, "", nil
+	}
+	return out.DecoratedAuditLogEntries, out.ContinuationToken, nil
 }

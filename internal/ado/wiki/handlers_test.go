@@ -4,6 +4,7 @@ package wiki
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -245,8 +246,9 @@ func TestHandler_createAttachment_WiresAllFields(t *testing.T) {
 	})
 	defer srv.Close()
 
+	content := base64.StdEncoding.EncodeToString([]byte("raw-bytes"))
 	_, out, err := svc.createAttachment(context.Background(), nil, CreateAttachmentInput{
-		Project: "proj1", WikiID: "w1", Name: "diagram.png", Content: "raw-bytes",
+		Project: "proj1", WikiID: "w1", Name: "diagram.png", Content: content,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +257,7 @@ func TestHandler_createAttachment_WiresAllFields(t *testing.T) {
 		t.Errorf("attachment = %+v", out)
 	}
 	if gotBody != "raw-bytes" {
-		t.Errorf("body = %q, want raw passthrough", gotBody)
+		t.Errorf("body = %q, want the decoded bytes %q", gotBody, "raw-bytes")
 	}
 }
 
@@ -265,8 +267,9 @@ func TestHandler_createAttachment_PropagatesError(t *testing.T) {
 	})
 	defer srv.Close()
 
+	content := base64.StdEncoding.EncodeToString([]byte("raw-bytes"))
 	if _, _, err := svc.createAttachment(context.Background(), nil, CreateAttachmentInput{
-		Project: "proj1", WikiID: "w1", Name: "diagram.png", Content: "raw-bytes",
+		Project: "proj1", WikiID: "w1", Name: "diagram.png", Content: content,
 	}); err == nil {
 		t.Fatal("expected error to propagate from handler")
 	}

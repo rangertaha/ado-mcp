@@ -222,7 +222,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `wit_add_comment` **[write]**: Add a comment to a work item.
 - `wit_add_relation` **[write]**: Add a relation (link or attachment) to a work item. rel is the relation type, e.g. "System.LinkTypes.Related" or "AttachedFile".
 - `wit_batch_update` **[write]**: Update fields on multiple work items in a single request. Provide a list of items, each with an id and fields keyed by reference name to set.
-- `wit_create_attachment` **[write]**: Upload an attachment and get a reference URL. Binary content must be base64-encoded. Then call wit_add_relation with rel="AttachedFile" and the returned url to attach it to a work item.
+- `wit_create_attachment` **[write]**: Upload an attachment and get a reference URL. Content must be base64-encoded; it is decoded before upload. Then call wit_add_relation with rel="AttachedFile" and the returned url to attach it to a work item.
 - `wit_create_work_item` **[write]**: Create a work item of a given type. Provide fields keyed by reference name, e.g. {"System.Title": "Fix bug", "System.Description": "..."}.
 - `wit_delete_tag` **[write]**: Delete a work item tag by ID or name.
 - `wit_delete_work_item` **[write]**: Delete a work item. By default it goes to the recycle bin; set destroy=true to permanently remove it.
@@ -353,7 +353,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 
 ### wiki
 - `wiki_append_to_page` **[write]**: Append content to an existing wiki page (creating it if absent) without resending the whole page. Useful for adding changelog entries, notes, or sections.
-- `wiki_create_attachment` **[write]**: Upload an attachment to a wiki. Binary content must be base64-encoded.
+- `wiki_create_attachment` **[write]**: Upload an attachment to a wiki. Content must be base64-encoded; it is decoded before upload.
 - `wiki_create_or_update_page` **[write]**: Create a new wiki page or update an existing one at the given path. Automatically fetches the current page's ETag and sends it as If-Match when updating, so it works reliably for both creating new pages and editing existing ones.
 - `wiki_create_wiki` **[write]**: Create a new project or code wiki in a project. type must be 'projectWiki' or 'codeWiki'.
 - `wiki_delete_page` **[write]**: Delete a wiki page at the given path.
@@ -408,14 +408,14 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `dtask_get_environment`: Get a single deployment environment by its ID.
 - `dtask_get_variable_group`: Get a single variable group by its ID.
 - `dtask_list_agent_pools`: List the organization-level agent pools, optionally filtered by pool name and/or pool type (e.g. "automation" or "deployment").
-- `dtask_list_deployment_group_targets`: List the target machines registered in a deployment group.
+- `dtask_list_deployment_group_targets`: List the target machines registered in a deployment group. Returns a continuationToken to fetch the next page when more targets exist.
 - `dtask_list_deployment_groups`: List the deployment groups within a project, optionally filtered by name. Returns a continuationToken to fetch the next page when more deployment groups exist.
 - `dtask_list_environments`: List the deployment environments within a project. Returns a continuationToken to fetch the next page when more environments exist.
 - `dtask_list_secure_files`: List the secure files within a project, optionally filtered by a name pattern (supports wildcards).
 - `dtask_list_variable_groups`: List the variable groups within a project, optionally filtered by group name and/or action filter (e.g. "manage").
 
 ### serviceendpoint
-- `serviceendpoint_create` **[write]**: Create a service endpoint (service connection) in a project from a raw body (name, type, url, authorization, etc., per Azure DevOps' documented schema), which must include serviceEndpointProjectReferences for the target project.
+- `serviceendpoint_create` **[write]**: Create a service endpoint (service connection) from a raw body (name, type, url, authorization, etc., per Azure DevOps' documented schema), which must include serviceEndpointProjectReferences to scope it to one or more projects.
 - `serviceendpoint_delete` **[write]**: Delete a service endpoint, removing it from the projects identified by a comma-separated list of project IDs.
 - `serviceendpoint_get`: Get a single service endpoint by ID within a project.
 - `serviceendpoint_list`: List the service endpoints (service connections) in a project, optionally filtered by type or authorization scheme, and optionally including failed endpoints or extended details.
@@ -502,7 +502,7 @@ Tools follow the naming convention `<toolset>_<verb>_<noun>`. Tools marked **[wr
 - `macro_complete_pull_request` **[write]**: Complete (merge) a pull request. Fetches the PR's last merge commit automatically, then merges with the chosen options.
 - `macro_create_bug` **[write]**: Create a Bug work item from common fields (title, repro steps, severity, assignee, area/iteration), optionally adding a comment in the same call.
 - `macro_publish_wiki_page` **[write]**: Create or update a wiki page at a path with the given Markdown content, reporting whether it was created or updated.
-- `macro_publish_wiki_page_with_images` **[write]**: Upload images as wiki attachments and create/update a page that embeds them. In the Markdown content, reference each image with the placeholder {{att:NAME}} (NAME matching an image's name); it is replaced with the attachment path. Image content must be base64-encoded.
+- `macro_publish_wiki_page_with_images` **[write]**: Upload images as wiki attachments and create/update a page that embeds them. In the Markdown content, reference each image with the placeholder {{att:NAME}} (NAME matching an image's name); it is replaced with the attachment path. Image content must be base64-encoded; it is decoded before upload.
 
 ### stats
 - `stats_builds`: Build outcomes (success/failure rates) per definition for a project.

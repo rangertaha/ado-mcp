@@ -4,6 +4,7 @@ package wit
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -389,10 +390,13 @@ func TestRestoreWorkItem_PatchesIsDeletedFalse(t *testing.T) {
 	}
 }
 
+// BatchUpdate's outer dispatch call must use PATCH, confirmed against
+// Microsoft's REST API docs ("PATCH : .../_apis/wit/$batch") -- distinct from
+// each individual sub-request's own "method": "PATCH" field in the body.
 func TestBatchUpdate_BuildsRequests(t *testing.T) {
 	var reqs []map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/_apis/wit/$batch" {
+		if r.Method != http.MethodPatch || r.URL.Path != "/_apis/wit/$batch" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
@@ -694,8 +698,12 @@ func TestAddRelation_WithoutComment(t *testing.T) {
 	}
 }
 
-func TestCreateAttachment_UploadsRawContent(t *testing.T) {
-	var gotCT, gotBody string
+// CreateAttachment must decode its base64 content and PUT the decoded raw
+// bytes with an octet-stream content type -- the real endpoint's request
+// body is the raw byte stream, confirmed against Microsoft's REST API docs.
+func TestCreateAttachment_DecodesBase64AndUploadsRawBytes(t *testing.T) {
+	var gotCT string
+	var gotBody []byte
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/proj/_apis/wit/attachments" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
@@ -705,12 +713,13 @@ func TestCreateAttachment_UploadsRawContent(t *testing.T) {
 		}
 		gotCT = r.Header.Get("Content-Type")
 		b, _ := io.ReadAll(r.Body)
-		gotBody = string(b)
+		gotBody = b
 		_, _ = w.Write([]byte(`{"id":"att-1","url":"https://example/att/1"}`))
 	})
 	defer srv.Close()
 
-	ref, err := svc.CreateAttachment(context.Background(), "proj", "notes.txt", "hello world")
+	content := base64.StdEncoding.EncodeToString([]byte("hello world"))
+	ref, err := svc.CreateAttachment(context.Background(), "proj", "notes.txt", content)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -720,8 +729,19 @@ func TestCreateAttachment_UploadsRawContent(t *testing.T) {
 	if gotCT != "application/octet-stream" {
 		t.Errorf("content-type = %q", gotCT)
 	}
-	if gotBody != "hello world" {
-		t.Errorf("body = %q", gotBody)
+	if string(gotBody) != "hello world" {
+		t.Errorf("body = %q, want the decoded bytes %q", gotBody, "hello world")
+	}
+}
+
+func TestCreateAttachment_RejectsInvalidBase64(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("must not make a request when content isn't valid base64")
+	})
+	defer srv.Close()
+
+	if _, err := svc.CreateAttachment(context.Background(), "proj", "notes.txt", "not-valid-base64!!"); err == nil {
+		t.Fatal("expected error")
 	}
 }
 

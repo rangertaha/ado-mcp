@@ -29,8 +29,8 @@ func TestGetMe_RequestsExpectedPathAndDecodes(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/_apis/profile/profiles/me" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if v := r.URL.Query().Get("api-version"); v != "7.1-preview.3" {
-			t.Errorf("api-version = %q, want %q", v, "7.1-preview.3")
+		if v := r.URL.Query().Get("api-version"); v != "7.1" {
+			t.Errorf("api-version = %q, want %q", v, "7.1")
 		}
 		_, _ = w.Write([]byte(`{"id":"user-1","displayName":"Ada Lovelace","emailAddress":"ada@example.com","publicAlias":"ada","coreRevision":3,"timeStamp":"2024-01-01T00:00:00Z","revision":5}`))
 	})
@@ -56,8 +56,8 @@ func TestHandler_getMe_RequestsExpectedPathAndDecodes(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/_apis/profile/profiles/me" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if v := r.URL.Query().Get("api-version"); v != "7.1-preview.3" {
-			t.Errorf("api-version = %q, want %q", v, "7.1-preview.3")
+		if v := r.URL.Query().Get("api-version"); v != "7.1" {
+			t.Errorf("api-version = %q, want %q", v, "7.1")
 		}
 		_, _ = w.Write([]byte(`{"id":"handler-user","displayName":"Handler User","emailAddress":"handler@example.com","publicAlias":"hu","coreRevision":7,"timeStamp":"2026-02-02T00:00:00Z","revision":9}`))
 	})

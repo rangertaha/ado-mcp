@@ -235,8 +235,11 @@ func (s *service) GetRun(ctx context.Context, project string, runID int) (*TestR
 // CreateRun creates a new manual test run for a test plan.
 func (s *service) CreateRun(ctx context.Context, project, name string, planID int) (*TestRun, error) {
 	body := map[string]any{
-		"name":      name,
-		"plan":      map[string]any{"id": planID},
+		"name": name,
+		// plan.id is a string per the RunCreateModel's ShallowReference type
+		// (docs' own sample sends "id": "1"), not a JSON number, confirmed
+		// against Microsoft's REST API docs.
+		"plan":      map[string]any{"id": strconv.Itoa(planID)},
 		"automated": false,
 	}
 	var out TestRun

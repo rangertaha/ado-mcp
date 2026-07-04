@@ -18,9 +18,15 @@ import (
 // Name is the toolset name used for enable/disable filtering.
 const Name = "approvals"
 
-// apiVersion is the preview API version required by the approvals and checks
-// endpoints.
-const apiVersion = "7.1-preview.1"
+// checksAPIVersion is the preview API version required by the check
+// configuration endpoints (confirmed against Microsoft's REST API docs).
+// approvalsAPIVersion is the plain (non-preview) version required by the
+// plain approvals endpoints (Get/Update) -- these were previously sharing
+// checksAPIVersion, which sent the wrong api-version to Get/Update.
+const (
+	checksAPIVersion    = "7.1-preview.1"
+	approvalsAPIVersion = "7.1"
+)
 
 // service wraps the Azure DevOps clients for approvals operations.
 type service struct {
@@ -63,7 +69,7 @@ func (s *service) Get(ctx context.Context, project, approvalID string) (*Approva
 	path := fmt.Sprintf("/%s/_apis/pipelines/approvals/%s",
 		url.PathEscape(project), url.PathEscape(approvalID))
 	var out Approval
-	if err := s.c.Org.GetJSONVersion(ctx, path, nil, &out, apiVersion); err != nil {
+	if err := s.c.Org.GetJSONVersion(ctx, path, nil, &out, approvalsAPIVersion); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -77,7 +83,7 @@ func (s *service) ListCheckConfigurations(ctx context.Context, project, resource
 	q.Set("resourceType", resourceType)
 	q.Set("resourceId", resourceID)
 	var out client.List[CheckConfiguration]
-	if err := s.c.Org.GetJSONVersion(ctx, path, q, &out, apiVersion); err != nil {
+	if err := s.c.Org.GetJSONVersion(ctx, path, q, &out, checksAPIVersion); err != nil {
 		return nil, err
 	}
 	return out.Value, nil
@@ -93,7 +99,7 @@ func (s *service) Update(ctx context.Context, project, approvalID, status, comme
 		Method:     "PATCH",
 		Path:       path,
 		Body:       body,
-		APIVersion: apiVersion,
+		APIVersion: approvalsAPIVersion,
 		Out:        &out,
 	}); err != nil {
 		return nil, err
@@ -106,7 +112,7 @@ func (s *service) GetCheckConfiguration(ctx context.Context, project string, che
 	path := fmt.Sprintf("/%s/_apis/pipelines/checks/configurations/%s",
 		url.PathEscape(project), url.PathEscape(strconv.Itoa(checkConfigurationID)))
 	var out CheckConfiguration
-	if err := s.c.Org.GetJSONVersion(ctx, path, nil, &out, apiVersion); err != nil {
+	if err := s.c.Org.GetJSONVersion(ctx, path, nil, &out, checksAPIVersion); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -118,7 +124,7 @@ func (s *service) GetCheckConfiguration(ctx context.Context, project string, che
 func (s *service) CreateCheckConfiguration(ctx context.Context, project string, body map[string]any) (*CheckConfiguration, error) {
 	path := fmt.Sprintf("/%s/_apis/pipelines/checks/configurations", url.PathEscape(project))
 	var out CheckConfiguration
-	if err := s.c.Org.PostJSONVersion(ctx, path, body, &out, apiVersion); err != nil {
+	if err := s.c.Org.PostJSONVersion(ctx, path, body, &out, checksAPIVersion); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -133,7 +139,7 @@ func (s *service) UpdateCheckConfiguration(ctx context.Context, project string, 
 		Method:     "PATCH",
 		Path:       path,
 		Body:       body,
-		APIVersion: apiVersion,
+		APIVersion: checksAPIVersion,
 		Out:        &out,
 	}); err != nil {
 		return nil, err
@@ -148,7 +154,7 @@ func (s *service) DeleteCheckConfiguration(ctx context.Context, project string, 
 	_, err := s.c.Org.Do(ctx, client.Request{
 		Method:     "DELETE",
 		Path:       path,
-		APIVersion: apiVersion,
+		APIVersion: checksAPIVersion,
 	})
 	return err
 }

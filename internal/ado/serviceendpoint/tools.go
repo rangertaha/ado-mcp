@@ -22,7 +22,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{Name: "serviceendpoint_list_types", Title: "List service endpoint types",
 		Description: "List the available service endpoint types."}, svc.listTypes)
 	server.Register(s, server.ToolDef{Name: "serviceendpoint_create", Title: "Create service endpoint",
-		Description: "Create a service endpoint (service connection) in a project from a raw body (name, type, url, authorization, etc., per Azure DevOps' documented schema), which must include serviceEndpointProjectReferences for the target project.",
+		Description: "Create a service endpoint (service connection) from a raw body (name, type, url, authorization, etc., per Azure DevOps' documented schema), which must include serviceEndpointProjectReferences to scope it to one or more projects.",
 		Write:       true}, svc.create)
 	server.Register(s, server.ToolDef{Name: "serviceendpoint_update", Title: "Update service endpoint",
 		Description: "Update an existing service endpoint from a raw body.",
@@ -50,15 +50,15 @@ type GetInput struct {
 	EndpointID string `json:"endpointId" jsonschema:"the service endpoint ID"`
 }
 
-// CreateInput carries the project and raw service endpoint body to create.
+// CreateInput carries the raw service endpoint body to create. Service
+// endpoints are created at the organization level; scope it to one or more
+// projects via the body's serviceEndpointProjectReferences field.
 type CreateInput struct {
-	Project string         `json:"project" jsonschema:"the project ID or name"`
-	Body    map[string]any `json:"body" jsonschema:"the service endpoint definition body (name, type, url, authorization, serviceEndpointProjectReferences, etc.), per Azure DevOps' documented schema"`
+	Body map[string]any `json:"body" jsonschema:"the service endpoint definition body (name, type, url, authorization, serviceEndpointProjectReferences, etc.), per Azure DevOps' documented schema"`
 }
 
-// UpdateInput carries the project, endpoint ID, and raw body to update.
+// UpdateInput carries the endpoint ID and raw body to update.
 type UpdateInput struct {
-	Project    string         `json:"project" jsonschema:"the project ID or name"`
 	EndpointID string         `json:"endpointId" jsonschema:"the service endpoint ID"`
 	Body       map[string]any `json:"body" jsonschema:"the service endpoint definition body"`
 }
@@ -85,12 +85,12 @@ func (s *service) listTypes(ctx context.Context, _ *mcp.CallToolRequest, _ Empty
 }
 
 func (s *service) create(ctx context.Context, _ *mcp.CallToolRequest, in CreateInput) (*mcp.CallToolResult, *ServiceEndpoint, error) {
-	out, err := s.CreateEndpoint(ctx, in.Project, in.Body)
+	out, err := s.CreateEndpoint(ctx, in.Body)
 	return nil, out, err
 }
 
 func (s *service) update(ctx context.Context, _ *mcp.CallToolRequest, in UpdateInput) (*mcp.CallToolResult, *ServiceEndpoint, error) {
-	out, err := s.UpdateEndpoint(ctx, in.Project, in.EndpointID, in.Body)
+	out, err := s.UpdateEndpoint(ctx, in.EndpointID, in.Body)
 	return nil, out, err
 }
 

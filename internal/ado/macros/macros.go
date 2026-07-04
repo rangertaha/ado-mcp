@@ -8,7 +8,9 @@
 package macros
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -179,6 +181,13 @@ type uploadedImage struct {
 // page that embeds images a single operation.
 func (s *service) PublishWikiPageWithImages(ctx context.Context, project, wiki, path, content string, images []WikiImage) (created bool, page map[string]any, atts []uploadedImage, err error) {
 	for _, img := range images {
+		// The real Azure DevOps attachment endpoint's request body is the raw
+		// byte stream itself, not base64 (confirmed against Microsoft's REST
+		// API docs), so img.Content must be decoded before it goes on the wire.
+		raw, decErr := base64.StdEncoding.DecodeString(img.Content)
+		if decErr != nil {
+			return false, nil, nil, fmt.Errorf("decoding base64 content for attachment %q: %w", img.Name, decErr)
+		}
 		q := url.Values{}
 		q.Set("name", img.Name)
 		ap := fmt.Sprintf("/%s/_apis/wiki/wikis/%s/attachments", url.PathEscape(project), url.PathEscape(wiki))
@@ -188,7 +197,7 @@ func (s *service) PublishWikiPageWithImages(ctx context.Context, project, wiki, 
 		}
 		if _, e := s.c.Org.Do(ctx, client.Request{
 			Method: "PUT", Path: ap, Query: q,
-			Body: strings.NewReader(img.Content), ContentType: "application/octet-stream", Out: &ref,
+			Body: bytes.NewReader(raw), ContentType: "application/octet-stream", Out: &ref,
 		}); e != nil {
 			return false, nil, nil, fmt.Errorf("uploading attachment %q: %w", img.Name, e)
 		}

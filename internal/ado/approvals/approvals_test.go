@@ -31,8 +31,8 @@ func TestGet_RequestsExpectedPath(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/pipelines/approvals/approval-1" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.URL.Query().Get("api-version") != apiVersion {
-			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), apiVersion)
+		if r.URL.Query().Get("api-version") != approvalsAPIVersion {
+			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), approvalsAPIVersion)
 		}
 		_, _ = w.Write([]byte(`{"id":"approval-1","status":"pending","instructions":"please review","minRequiredApprovers":2}`))
 	})
@@ -84,8 +84,8 @@ func TestListCheckConfigurations_ForwardsResourceFilters(t *testing.T) {
 		if q.Get("resourceId") != "env-42" {
 			t.Errorf("resourceId = %q", q.Get("resourceId"))
 		}
-		if q.Get("api-version") != apiVersion {
-			t.Errorf("api-version = %q, want %q", q.Get("api-version"), apiVersion)
+		if q.Get("api-version") != checksAPIVersion {
+			t.Errorf("api-version = %q, want %q", q.Get("api-version"), checksAPIVersion)
 		}
 		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":7,"type":"approval"}]}`))
 	})
@@ -121,8 +121,8 @@ func TestUpdate_PatchesApprovalArrayWithComment(t *testing.T) {
 		if r.Method != http.MethodPatch || r.URL.Path != "/proj/_apis/pipelines/approvals" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.URL.Query().Get("api-version") != apiVersion {
-			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), apiVersion)
+		if r.URL.Query().Get("api-version") != approvalsAPIVersion {
+			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), approvalsAPIVersion)
 		}
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &body)
@@ -189,8 +189,8 @@ func TestGetCheckConfiguration_RequestsExpectedPath(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/pipelines/checks/configurations/9" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.URL.Query().Get("api-version") != apiVersion {
-			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), apiVersion)
+		if r.URL.Query().Get("api-version") != checksAPIVersion {
+			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), checksAPIVersion)
 		}
 		_, _ = w.Write([]byte(`{"id":9,"type":{"name":"Approval"}}`))
 	})
@@ -226,8 +226,8 @@ func TestCreateCheckConfiguration_PostsRawBodyVerbatim(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/proj/_apis/pipelines/checks/configurations" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.URL.Query().Get("api-version") != apiVersion {
-			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), apiVersion)
+		if r.URL.Query().Get("api-version") != checksAPIVersion {
+			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), checksAPIVersion)
 		}
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &body)
@@ -278,8 +278,8 @@ func TestUpdateCheckConfiguration_PatchesRawBodyVerbatim(t *testing.T) {
 		if r.Method != http.MethodPatch || r.URL.Path != "/proj/_apis/pipelines/checks/configurations/21" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.URL.Query().Get("api-version") != apiVersion {
-			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), apiVersion)
+		if r.URL.Query().Get("api-version") != checksAPIVersion {
+			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), checksAPIVersion)
 		}
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &body)
@@ -327,8 +327,8 @@ func TestDeleteCheckConfiguration_SendsDelete(t *testing.T) {
 		if r.Method != http.MethodDelete || r.URL.Path != "/proj/_apis/pipelines/checks/configurations/21" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if r.URL.Query().Get("api-version") != apiVersion {
-			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), apiVersion)
+		if r.URL.Query().Get("api-version") != checksAPIVersion {
+			t.Errorf("api-version = %q, want %q", r.URL.Query().Get("api-version"), checksAPIVersion)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -569,12 +569,13 @@ func TestHandler_deleteCheckConfiguration_PropagatesError(t *testing.T) {
 	}
 }
 
-// TestAllEndpoints_PinTheSameAPIVersion is the safety net requested for this
-// package: every approvals/checks endpoint (the pre-existing reads and the
-// check-configuration CRUD added this session) must negotiate with the exact
-// same api-version string. If any single function used a different constant
-// (or a hardcoded literal that drifted from apiVersion), this test fails.
-func TestAllEndpoints_PinTheSameAPIVersion(t *testing.T) {
+// TestEndpoints_UseTheCorrectAPIVersionPerFamily replaces an earlier
+// "all approvals/checks endpoints share one api-version" assumption, which
+// was itself the bug: Get/Update (the plain approvals endpoints) require
+// plain 7.1, confirmed against Microsoft's REST API docs, while the
+// check-configuration endpoints genuinely require 7.1-preview.1. This
+// asserts each family gets its own constant rather than all sharing one.
+func TestEndpoints_UseTheCorrectAPIVersionPerFamily(t *testing.T) {
 	var got []string
 	record := func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, r.URL.Query().Get("api-version"))
@@ -619,12 +620,21 @@ func TestAllEndpoints_PinTheSameAPIVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(got) != 7 {
-		t.Fatalf("expected 7 recorded requests, got %d: %v", len(got), got)
+	want := []string{
+		approvalsAPIVersion, // Get
+		checksAPIVersion,    // ListCheckConfigurations
+		approvalsAPIVersion, // Update
+		checksAPIVersion,    // GetCheckConfiguration
+		checksAPIVersion,    // CreateCheckConfiguration
+		checksAPIVersion,    // UpdateCheckConfiguration
+		checksAPIVersion,    // DeleteCheckConfiguration
+	}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d recorded requests, got %d: %v", len(want), len(got), got)
 	}
 	for i, v := range got {
-		if v != apiVersion {
-			t.Errorf("request %d used api-version %q, want %q (all approvals/checks endpoints must share the const)", i, v, apiVersion)
+		if v != want[i] {
+			t.Errorf("request %d used api-version %q, want %q", i, v, want[i])
 		}
 	}
 }

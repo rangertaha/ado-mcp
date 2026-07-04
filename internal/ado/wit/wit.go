@@ -5,7 +5,9 @@
 package wit
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -340,8 +342,11 @@ func (s *service) BatchUpdate(ctx context.Context, items []BatchUpdateItem) ([]m
 			Body:    ops,
 		})
 	}
+	// The outer batch dispatch endpoint requires PATCH, confirmed against
+	// Microsoft's REST API docs ("PATCH : .../_apis/wit/$batch") -- each
+	// individual sub-request's own method (set above) is a separate concern.
 	var out []map[string]any
-	if err := s.c.Org.PostJSON(ctx, "/_apis/wit/$batch", nil, reqs, &out); err != nil {
+	if err := s.c.Org.PatchJSON(ctx, "/_apis/wit/$batch", nil, reqs, &out, ""); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -480,24 +485,32 @@ type AttachmentReference struct {
 	URL string `json:"url,omitempty"`
 }
 
-// CreateAttachment uploads attachment content and returns a reference. The
-// content is sent verbatim; binary data should be base64-encoded by the caller.
-// Use AddRelation with rel "AttachedFile" and the returned URL to attach it to
-// a work item.
+// CreateAttachment uploads attachment content and returns a reference.
+// content is base64-encoded (as required by the MCP tool's own documented
+// contract, since raw binary can't safely round-trip through a JSON
+// string). The real Azure DevOps endpoint's request body is the raw byte
+// stream itself (media type application/octet-stream, not base64),
+// confirmed against Microsoft's REST API docs, so content must be decoded
+// here before it goes on the wire -- matching the same fix already applied
+// to wiki.CreateAttachment. Use AddRelation with rel "AttachedFile" and the
+// returned URL to attach it to a work item.
 func (s *service) CreateAttachment(ctx context.Context, project, fileName, content string) (*AttachmentReference, error) {
+	raw, err := base64.StdEncoding.DecodeString(content)
+	if err != nil {
+		return nil, fmt.Errorf("decoding base64 content: %w", err)
+	}
 	q := url.Values{}
 	q.Set("fileName", fileName)
 	path := fmt.Sprintf("/%s/_apis/wit/attachments", url.PathEscape(project))
 	var ref AttachmentReference
-	_, err := s.c.Org.Do(ctx, client.Request{
+	if _, err := s.c.Org.Do(ctx, client.Request{
 		Method:      "POST",
 		Path:        path,
 		Query:       q,
-		Body:        strings.NewReader(content),
+		Body:        bytes.NewReader(raw),
 		ContentType: "application/octet-stream",
 		Out:         &ref,
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
 	return &ref, nil

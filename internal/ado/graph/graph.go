@@ -147,10 +147,14 @@ func (s *service) RemoveMembership(ctx context.Context, subjectDescriptor, conta
 }
 
 // GetDescriptor resolves a storage key (subject id) to its graph descriptor.
+//
+// Unlike the other Graph operations in this file, "Descriptors - Get" uses
+// plain api-version 7.1, not a preview suffix, confirmed against Microsoft's
+// REST API docs.
 func (s *service) GetDescriptor(ctx context.Context, storageKey string) (*Descriptor, error) {
 	var d Descriptor
 	path := fmt.Sprintf("/_apis/graph/descriptors/%s", url.PathEscape(storageKey))
-	if err := s.c.VSSPS.GetJSONVersion(ctx, path, nil, &d, apiVersion); err != nil {
+	if err := s.c.VSSPS.GetJSONVersion(ctx, path, nil, &d, "7.1"); err != nil {
 		return nil, err
 	}
 	return &d, nil

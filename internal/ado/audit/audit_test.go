@@ -46,12 +46,15 @@ func TestQueryLog_ForwardsAllFiltersWhenSet(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.QueryLog(context.Background(), "2024-01-01T00:00:00Z", "2024-02-01T00:00:00Z", 50, "tok-1")
+	out, token, err := svc.QueryLog(context.Background(), "2024-01-01T00:00:00Z", "2024-02-01T00:00:00Z", 50, "tok-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 1 || out[0].ID != "e1" || out[0].ActionID != "Project.Created" {
 		t.Errorf("got %+v", out)
+	}
+	if token != "tok-2" {
+		t.Errorf("continuation token = %q, want %q", token, "tok-2")
 	}
 }
 
@@ -67,12 +70,15 @@ func TestQueryLog_OmitsUnsetFilters(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.QueryLog(context.Background(), "", "", 0, "")
+	out, token, err := svc.QueryLog(context.Background(), "", "", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 0 {
 		t.Errorf("got %+v", out)
+	}
+	if token != "" {
+		t.Errorf("continuation token = %q, want empty (hasMore is false)", token)
 	}
 }
 
@@ -91,7 +97,7 @@ func TestQueryLog_OnlyStartTimeSet(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.QueryLog(context.Background(), "2024-01-01T00:00:00Z", "", 0, ""); err != nil {
+	if _, _, err := svc.QueryLog(context.Background(), "2024-01-01T00:00:00Z", "", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,7 +111,7 @@ func TestQueryLog_DecodesMultipleEntries(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.QueryLog(context.Background(), "", "", 0, "")
+	out, _, err := svc.QueryLog(context.Background(), "", "", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +132,7 @@ func TestQueryLog_PropagatesAPIError(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.QueryLog(context.Background(), "", "", 0, "")
+	out, _, err := svc.QueryLog(context.Background(), "", "", 0, "")
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

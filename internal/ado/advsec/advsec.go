@@ -19,8 +19,11 @@ import (
 const Name = "advsec"
 
 // apiVersion is the preview API version required by the Advanced Security
-// alert endpoints.
-const apiVersion = "7.1-preview.1"
+// alert endpoints. Confirmed against Microsoft's REST API docs: this alert
+// family was introduced at 7.2-preview.1 (there is no 7.1 version of it at
+// all), not the 7.1-preview.1 used by most other preview endpoints in this
+// codebase.
+const apiVersion = "7.2-preview.1"
 
 // service wraps the Azure DevOps clients for Advanced Security operations.
 type service struct {

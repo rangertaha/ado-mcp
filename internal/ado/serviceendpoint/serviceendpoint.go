@@ -75,22 +75,27 @@ func (s *service) GetEndpoint(ctx context.Context, project, endpointID string) (
 	return &out, nil
 }
 
-// CreateEndpoint creates a service endpoint within a project from a raw body.
-// The body must include serviceEndpointProjectReferences for the target
-// project, per Azure DevOps' documented schema.
-func (s *service) CreateEndpoint(ctx context.Context, project string, body map[string]any) (*ServiceEndpoint, error) {
+// CreateEndpoint creates a service endpoint from a raw body. The body must
+// include serviceEndpointProjectReferences for the target project, per Azure
+// DevOps' documented schema. Unlike Get/ListEndpoints, the real "Endpoints -
+// Create" endpoint is organization-scoped with no project path segment --
+// confirmed against Microsoft's REST API docs, whose URI Parameters table
+// lists only organization/api-version.
+func (s *service) CreateEndpoint(ctx context.Context, body map[string]any) (*ServiceEndpoint, error) {
 	var out ServiceEndpoint
-	path := fmt.Sprintf("/%s/_apis/serviceendpoint/endpoints", url.PathEscape(project))
-	if err := s.c.Org.PostJSON(ctx, path, nil, body, &out); err != nil {
+	if err := s.c.Org.PostJSON(ctx, "/_apis/serviceendpoint/endpoints", nil, body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// UpdateEndpoint updates an existing service endpoint within a project from a raw body.
-func (s *service) UpdateEndpoint(ctx context.Context, project, endpointID string, body map[string]any) (*ServiceEndpoint, error) {
+// UpdateEndpoint updates an existing service endpoint from a raw body. Like
+// CreateEndpoint, the real "Endpoints - Update Service Endpoint" endpoint is
+// organization-scoped with no project path segment -- confirmed against
+// Microsoft's REST API docs.
+func (s *service) UpdateEndpoint(ctx context.Context, endpointID string, body map[string]any) (*ServiceEndpoint, error) {
 	var out ServiceEndpoint
-	path := fmt.Sprintf("/%s/_apis/serviceendpoint/endpoints/%s", url.PathEscape(project), url.PathEscape(endpointID))
+	path := fmt.Sprintf("/_apis/serviceendpoint/endpoints/%s", url.PathEscape(endpointID))
 	if err := s.c.Org.PutJSON(ctx, path, nil, body, &out); err != nil {
 		return nil, err
 	}

@@ -33,7 +33,7 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Delete a wiki page at the given path.",
 		Write:       true, Destructive: true, Idempotent: true}, svc.deletePage)
 	server.Register(s, server.ToolDef{Name: "wiki_create_attachment", Title: "Create wiki attachment",
-		Description: "Upload an attachment to a wiki. Binary content must be base64-encoded.",
+		Description: "Upload an attachment to a wiki. Content must be base64-encoded; it is decoded before upload.",
 		Write:       true}, svc.createAttachment)
 	server.Register(s, server.ToolDef{Name: "wiki_move_page", Title: "Move wiki page",
 		Description: "Move or rename a wiki page from one path to another.",
@@ -138,7 +138,7 @@ type CreateAttachmentInput struct {
 	Project string `json:"project" jsonschema:"project name or ID"`
 	WikiID  string `json:"wikiId" jsonschema:"wiki ID or name"`
 	Name    string `json:"name" jsonschema:"attachment file name, e.g. diagram.png"`
-	Content string `json:"content" jsonschema:"file content; binary data must be base64-encoded"`
+	Content string `json:"content" jsonschema:"file content, base64-encoded"`
 }
 
 // MovePageInput moves or renames a wiki page.

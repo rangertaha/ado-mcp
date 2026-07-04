@@ -17,13 +17,11 @@ import (
 // Name is the toolset name used for enable/disable filtering.
 const Name = "memberentitlement"
 
-// API versions required by the member entitlement endpoints. They differ per
-// route: user entitlements accept 7.1-preview.3 while group entitlements only
-// accept 7.1-preview.1.
-const (
-	apiVersion      = "7.1-preview.3"
-	groupAPIVersion = "7.1-preview.1"
-)
+// apiVersion is the API version required by the member entitlement
+// endpoints -- plain 7.1, not a preview suffix, confirmed against
+// Microsoft's REST API docs for both User Entitlements and Group
+// Entitlements.
+const apiVersion = "7.1"
 
 // service wraps the Azure DevOps clients for member entitlement operations.
 type service struct {
@@ -63,10 +61,10 @@ type GroupEntitlement struct {
 // ListUsers returns a page of user entitlements for the organization,
 // optionally filtered via filter and paged via continuationToken.
 //
-// This api-version (7.1-preview.3) does not support $top/$skip — its only
-// query parameters are continuationToken, select, and $filter; top/skip
-// were previously sent as dead, silently-ignored params (found by review);
-// removed rather than left as non-functional filters.
+// This endpoint does not support $top/$skip — its only query parameters
+// are continuationToken, select, and $filter; top/skip were previously sent
+// as dead, silently-ignored params (found by review); removed rather than
+// left as non-functional filters.
 func (s *service) ListUsers(ctx context.Context, filter, continuationToken string) (*UserEntitlementList, error) {
 	q := url.Values{}
 	if filter != "" {
@@ -102,7 +100,7 @@ func (s *service) GetUser(ctx context.Context, userID string) (*UserEntitlement,
 // than left as a non-functional filtering feature.
 func (s *service) ListGroups(ctx context.Context) ([]GroupEntitlement, error) {
 	var raw json.RawMessage
-	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/groupentitlements", nil, &raw, groupAPIVersion); err != nil {
+	if err := s.c.VSAEX.GetJSONVersion(ctx, "/_apis/groupentitlements", nil, &raw, apiVersion); err != nil {
 		return nil, err
 	}
 	// Try a bare array first, then the common envelopes.

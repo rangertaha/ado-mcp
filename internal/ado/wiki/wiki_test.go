@@ -4,6 +4,7 @@ package wiki
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -323,10 +324,12 @@ func TestDeletePage_Error(t *testing.T) {
 	}
 }
 
-// CreateAttachment must PUT the raw content verbatim with an octet-stream
-// content type, not JSON-encode it.
-func TestCreateAttachment_PutsRawBodyWithOctetStream(t *testing.T) {
-	var gotBody string
+// CreateAttachment must decode its base64 content and PUT the decoded raw
+// bytes with an octet-stream content type, not the base64 text itself and
+// not JSON-encoded -- the real endpoint's request body is the raw byte
+// stream, confirmed against Microsoft's REST API docs.
+func TestCreateAttachment_DecodesBase64AndPutsRawBodyWithOctetStream(t *testing.T) {
+	var gotBody []byte
 	var gotContentType string
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut || r.URL.Path != "/proj/_apis/wiki/wikis/w1/attachments" {
@@ -337,12 +340,13 @@ func TestCreateAttachment_PutsRawBodyWithOctetStream(t *testing.T) {
 		}
 		gotContentType = r.Header.Get("Content-Type")
 		b, _ := io.ReadAll(r.Body)
-		gotBody = string(b)
+		gotBody = b
 		_, _ = w.Write([]byte(`{"name":"diagram.png","path":"/.attachments/diagram.png"}`))
 	})
 	defer srv.Close()
 
-	a, err := svc.CreateAttachment(context.Background(), "proj", "w1", "diagram.png", "raw-bytes")
+	content := base64.StdEncoding.EncodeToString([]byte("raw-bytes"))
+	a, err := svc.CreateAttachment(context.Background(), "proj", "w1", "diagram.png", content)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,8 +356,19 @@ func TestCreateAttachment_PutsRawBodyWithOctetStream(t *testing.T) {
 	if gotContentType != "application/octet-stream" {
 		t.Errorf("content-type = %q", gotContentType)
 	}
-	if gotBody != "raw-bytes" {
-		t.Errorf("body = %q, want raw passthrough", gotBody)
+	if string(gotBody) != "raw-bytes" {
+		t.Errorf("body = %q, want the decoded bytes %q", gotBody, "raw-bytes")
+	}
+}
+
+func TestCreateAttachment_RejectsInvalidBase64(t *testing.T) {
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("must not make a request when content isn't valid base64")
+	})
+	defer srv.Close()
+
+	if _, err := svc.CreateAttachment(context.Background(), "proj", "w1", "diagram.png", "not-valid-base64!!"); err == nil {
+		t.Fatal("expected error")
 	}
 }
 
@@ -363,7 +378,8 @@ func TestCreateAttachment_Error(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.CreateAttachment(context.Background(), "proj", "w1", "diagram.png", "raw-bytes"); err == nil {
+	content := base64.StdEncoding.EncodeToString([]byte("raw-bytes"))
+	if _, err := svc.CreateAttachment(context.Background(), "proj", "w1", "diagram.png", content); err == nil {
 		t.Fatal("expected error")
 	}
 }

@@ -70,7 +70,7 @@ func TestHandler_getVariableGroup_UsesProjectAndGroupID(t *testing.T) {
 func TestHandler_createVariableGroup_SendsProjectAndBody(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/proj3/_apis/distributedtask/variablegroups" {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/distributedtask/variablegroups" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)

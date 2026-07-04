@@ -133,10 +133,13 @@ func TestListTypes(t *testing.T) {
 	}
 }
 
-func TestCreateEndpoint_ProjectScopedPathAndRawBody(t *testing.T) {
+// CreateEndpoint's "Endpoints - Create" is organization-scoped (no project
+// path segment), confirmed against Microsoft's REST API docs; project
+// scoping happens via serviceEndpointProjectReferences in the body.
+func TestCreateEndpoint_OrgScopedPathAndRawBody(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/proj/_apis/serviceendpoint/endpoints" {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/serviceendpoint/endpoints" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		if strings.Contains(r.URL.Path, "endpoints/") {
@@ -155,7 +158,7 @@ func TestCreateEndpoint_ProjectScopedPathAndRawBody(t *testing.T) {
 			{"projectReference": map[string]any{"id": "proj-id"}},
 		},
 	}
-	out, err := svc.CreateEndpoint(context.Background(), "proj", reqBody)
+	out, err := svc.CreateEndpoint(context.Background(), reqBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,10 +173,12 @@ func TestCreateEndpoint_ProjectScopedPathAndRawBody(t *testing.T) {
 	}
 }
 
-func TestUpdateEndpoint_ProjectScopedPathAndRawBody(t *testing.T) {
+// UpdateEndpoint's "Endpoints - Update Service Endpoint" is likewise
+// organization-scoped, confirmed against Microsoft's REST API docs.
+func TestUpdateEndpoint_OrgScopedPathAndRawBody(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut || r.URL.Path != "/proj/_apis/serviceendpoint/endpoints/e1" {
+		if r.Method != http.MethodPut || r.URL.Path != "/_apis/serviceendpoint/endpoints/e1" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
@@ -182,7 +187,7 @@ func TestUpdateEndpoint_ProjectScopedPathAndRawBody(t *testing.T) {
 	})
 	defer srv.Close()
 
-	out, err := svc.UpdateEndpoint(context.Background(), "proj", "e1", map[string]any{"name": "Renamed"})
+	out, err := svc.UpdateEndpoint(context.Background(), "e1", map[string]any{"name": "Renamed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,10 +235,11 @@ func TestDeleteEndpoint_IsOrgScopedNotProjectScoped(t *testing.T) {
 	}
 }
 
-func TestDeleteEndpoint_ContrastsWithProjectScopedCreateUpdate(t *testing.T) {
-	// Create and Update both put the project in the path; Delete never does.
-	// This test asserts that contrast explicitly by exercising all three
-	// against the same endpoint ID and comparing path shapes.
+// Create, Update, and Delete are all organization-scoped -- none puts a
+// project segment in the path (project scoping for Create/Update happens via
+// serviceEndpointProjectReferences in the body instead), confirmed against
+// Microsoft's REST API docs.
+func TestCreateUpdateDeleteEndpoint_AreAllOrgScoped(t *testing.T) {
 	var createPath, updatePath, deletePath string
 
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -251,24 +257,20 @@ func TestDeleteEndpoint_ContrastsWithProjectScopedCreateUpdate(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := svc.CreateEndpoint(context.Background(), "proj", map[string]any{"name": "x"}); err != nil {
+	if _, err := svc.CreateEndpoint(context.Background(), map[string]any{"name": "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.UpdateEndpoint(context.Background(), "proj", "e1", map[string]any{"name": "y"}); err != nil {
+	if _, err := svc.UpdateEndpoint(context.Background(), "e1", map[string]any{"name": "y"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.DeleteEndpoint(context.Background(), "e1", "proj-id"); err != nil {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(createPath, "/proj/") {
-		t.Errorf("create path = %q, want project-scoped", createPath)
-	}
-	if !strings.HasPrefix(updatePath, "/proj/") {
-		t.Errorf("update path = %q, want project-scoped", updatePath)
-	}
-	if strings.HasPrefix(deletePath, "/proj/") || strings.Contains(deletePath, "/proj/") {
-		t.Errorf("delete path = %q, must NOT be project-scoped", deletePath)
+	for name, path := range map[string]string{"create": createPath, "update": updatePath, "delete": deletePath} {
+		if strings.Contains(path, "/proj") {
+			t.Errorf("%s path = %q unexpectedly appears project-scoped", name, path)
+		}
 	}
 }
 

@@ -44,7 +44,7 @@ func Register(s *server.Server, c *ado.Clients) {
 		Description: "Upload images as wiki attachments and create/update a page that embeds them. " +
 			"In the Markdown content, reference each image with the placeholder {{att:NAME}} " +
 			"(NAME matching an image's name); it is replaced with the attachment path. " +
-			"Image content must be base64-encoded.",
+			"Image content must be base64-encoded; it is decoded before upload.",
 		Write:      true,
 		Idempotent: true,
 	}, svc.publishWikiPageWithImages)

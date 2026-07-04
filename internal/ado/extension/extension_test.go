@@ -195,20 +195,38 @@ func TestUninstall_Error(t *testing.T) {
 // pin the critical enabled<->flags mapping in both directions:
 // enabled=true -> {"installState":{"flags":"none"}}
 // enabled=false -> {"installState":{"flags":"disabled"}}
+//
+// They also lock in the real "Installed Extensions - Update" shape: no
+// publisher/extension path segments (unlike the ByName family used by
+// Get/Install/Uninstall), and a full InstalledExtension body (not just
+// installState) -- confirmed against Microsoft's REST API docs. SetState gets
+// the current extension first, so each test mocks a GET then a PATCH.
 func TestSetState_Enabled_SendsNoneFlag(t *testing.T) {
 	var body map[string]any
+	calls := 0
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
+		calls++
+		switch r.Method {
+		case http.MethodGet:
+			if r.URL.Path != "/_apis/extensionmanagement/installedextensionsbyname/pub1/ext1" {
+				t.Errorf("GET path = %q", r.URL.Path)
+			}
+			_, _ = w.Write([]byte(`{"extensionId":"ext1","publisherId":"pub1","publisherName":"pub1"}`))
+		case http.MethodPatch:
+			if r.URL.Path != "/_apis/extensionmanagement/installedextensions" {
+				t.Errorf("PATCH path = %q, want no publisher/extension segments", r.URL.Path)
+			}
+			b, _ := io.ReadAll(r.Body)
+			if err := json.Unmarshal(b, &body); err != nil {
+				t.Fatal(err)
+			}
+			if body["extensionId"] != "ext1" {
+				t.Errorf("PATCH body missing the full extension object: %v", body)
+			}
+			_, _ = w.Write([]byte(`{"extensionId":"ext1","publisherId":"pub1"}`))
+		default:
 			t.Errorf("method = %q", r.Method)
 		}
-		if r.URL.Path != "/_apis/extensionmanagement/installedextensionsbyname/pub1/ext1" {
-			t.Errorf("path = %q", r.URL.Path)
-		}
-		b, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(b, &body); err != nil {
-			t.Fatal(err)
-		}
-		_, _ = w.Write([]byte(`{"extensionId":"ext1","publisherId":"pub1"}`))
 	})
 	defer srv.Close()
 
@@ -218,6 +236,9 @@ func TestSetState_Enabled_SendsNoneFlag(t *testing.T) {
 	}
 	if out.ExtensionID != "ext1" {
 		t.Errorf("got %+v", out)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 (GET then PATCH)", calls)
 	}
 
 	installState, ok := body["installState"].(map[string]any)
@@ -232,14 +253,18 @@ func TestSetState_Enabled_SendsNoneFlag(t *testing.T) {
 func TestSetState_Disabled_SendsDisabledFlag(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{"extensionId":"ext1","publisherId":"pub1","publisherName":"pub1"}`))
+		case http.MethodPatch:
+			b, _ := io.ReadAll(r.Body)
+			if err := json.Unmarshal(b, &body); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(`{"extensionId":"ext1","publisherId":"pub1"}`))
+		default:
 			t.Errorf("method = %q", r.Method)
 		}
-		b, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(b, &body); err != nil {
-			t.Fatal(err)
-		}
-		_, _ = w.Write([]byte(`{"extensionId":"ext1","publisherId":"pub1"}`))
 	})
 	defer srv.Close()
 

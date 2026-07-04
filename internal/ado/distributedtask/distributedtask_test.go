@@ -111,10 +111,13 @@ func TestGetVariableGroup_Error(t *testing.T) {
 
 // --- CreateVariableGroup ---
 
+// CreateVariableGroup's "Variablegroups - Add" endpoint is organization-scoped
+// (no project path segment), confirmed against Microsoft's REST API docs, and
+// project scoping happens via variableGroupProjectReferences in the body.
 func TestCreateVariableGroup_PassesRawBody(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/proj/_apis/distributedtask/variablegroups" {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/distributedtask/variablegroups" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
@@ -145,6 +148,46 @@ func TestCreateVariableGroup_PassesRawBody(t *testing.T) {
 	key, ok := vars["key"].(map[string]any)
 	if !ok || key["value"] != "val" {
 		t.Errorf("nested variables not passed through: %v", vars)
+	}
+	refs, ok := body["variableGroupProjectReferences"].([]any)
+	if !ok || len(refs) != 1 {
+		t.Fatalf("variableGroupProjectReferences not populated from project: %v", body["variableGroupProjectReferences"])
+	}
+	ref, ok := refs[0].(map[string]any)
+	if !ok {
+		t.Fatalf("variableGroupProjectReferences[0] = %v", refs[0])
+	}
+	projRef, ok := ref["projectReference"].(map[string]any)
+	if !ok || projRef["name"] != "proj" {
+		t.Errorf("projectReference = %v, want name %q", ref["projectReference"], "proj")
+	}
+	if ref["name"] != "group-7" {
+		t.Errorf("variableGroupProjectReferences[0].name = %v, want %q", ref["name"], "group-7")
+	}
+}
+
+func TestCreateVariableGroup_DoesNotOverrideExplicitProjectReferences(t *testing.T) {
+	var body map[string]any
+	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		_, _ = w.Write([]byte(`{"id":7,"name":"group-7"}`))
+	})
+	defer srv.Close()
+
+	explicit := []map[string]any{{"projectReference": map[string]any{"name": "other-proj"}}}
+	in := map[string]any{"name": "group-7", "variableGroupProjectReferences": explicit}
+	if _, err := svc.CreateVariableGroup(context.Background(), "proj", in); err != nil {
+		t.Fatal(err)
+	}
+	refs, ok := body["variableGroupProjectReferences"].([]any)
+	if !ok || len(refs) != 1 {
+		t.Fatalf("variableGroupProjectReferences = %v", body["variableGroupProjectReferences"])
+	}
+	ref := refs[0].(map[string]any)
+	projRef := ref["projectReference"].(map[string]any)
+	if projRef["name"] != "other-proj" {
+		t.Errorf("caller-supplied variableGroupProjectReferences was overridden: %v", ref)
 	}
 }
 

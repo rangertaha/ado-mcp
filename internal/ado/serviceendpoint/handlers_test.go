@@ -100,10 +100,10 @@ func TestHandler_listTypes_ReturnsWrappedList(t *testing.T) {
 	}
 }
 
-func TestHandler_create_SendsProjectAndBody(t *testing.T) {
+func TestHandler_create_SendsBody(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/proj3/_apis/serviceendpoint/endpoints" {
+		if r.Method != http.MethodPost || r.URL.Path != "/_apis/serviceendpoint/endpoints" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
@@ -113,7 +113,6 @@ func TestHandler_create_SendsProjectAndBody(t *testing.T) {
 	defer srv.Close()
 
 	in := CreateInput{
-		Project: "proj3",
 		Body: map[string]any{
 			"name": "New",
 			"type": "github",
@@ -137,15 +136,15 @@ func TestHandler_create_PropagatesError(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, _, err := svc.create(context.Background(), nil, CreateInput{Project: "proj3", Body: map[string]any{}}); err == nil {
+	if _, _, err := svc.create(context.Background(), nil, CreateInput{Body: map[string]any{}}); err == nil {
 		t.Fatal("expected error to propagate from handler")
 	}
 }
 
-func TestHandler_update_SendsProjectEndpointIDAndBody(t *testing.T) {
+func TestHandler_update_SendsEndpointIDAndBody(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut || r.URL.Path != "/proj4/_apis/serviceendpoint/endpoints/end-4" {
+		if r.Method != http.MethodPut || r.URL.Path != "/_apis/serviceendpoint/endpoints/end-4" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
@@ -155,7 +154,6 @@ func TestHandler_update_SendsProjectEndpointIDAndBody(t *testing.T) {
 	defer srv.Close()
 
 	in := UpdateInput{
-		Project:    "proj4",
 		EndpointID: "end-4",
 		Body:       map[string]any{"name": "Renamed"},
 	}
@@ -173,8 +171,8 @@ func TestHandler_update_SendsProjectEndpointIDAndBody(t *testing.T) {
 
 // TestHandler_delete_IsOrgScopedWithProjectIDsQueryParam is the handler-level
 // lock-in for the DeleteInput -> DeleteEndpoint wiring: EndpointID must land
-// in the path, ProjectIDs must land in the org-scoped projectIds query
-// parameter, and no project must appear in the path (unlike create/update).
+// in the path, and ProjectIDs must land in the org-scoped projectIds query
+// parameter.
 func TestHandler_delete_IsOrgScopedWithProjectIDsQueryParam(t *testing.T) {
 	var gotMethod, gotPath, gotQuery string
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {

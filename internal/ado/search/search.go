@@ -109,6 +109,9 @@ type WikiSearchResponse struct {
 }
 
 // --- Search operations ---
+//
+// All three operations use api-version 7.1, not a preview suffix, confirmed
+// against Microsoft's REST API docs.
 
 // SearchCode performs a full-text search across source code. project,
 // repository, path, and branch are optional and each accepts a
@@ -127,7 +130,7 @@ func (s *service) SearchCode(ctx context.Context, searchText, project, repositor
 		"Branch":     branch,
 	}, orderByField, orderByDescending, includeFacets)
 	var out CodeSearchResponse
-	if err := s.c.Search.PostJSONVersion(ctx, "/_apis/search/codesearchresults", body, &out, "7.1-preview.1"); err != nil {
+	if err := s.c.Search.PostJSONVersion(ctx, "/_apis/search/codesearchresults", body, &out, "7.1"); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -150,7 +153,7 @@ func (s *service) SearchWorkItems(ctx context.Context, searchText, project, work
 		"System.AreaPath":     areaPath,
 	}, orderByField, orderByDescending, includeFacets)
 	var out WorkItemSearchResponse
-	if err := s.c.Search.PostJSONVersion(ctx, "/_apis/search/workitemsearchresults", body, &out, "7.1-preview.1"); err != nil {
+	if err := s.c.Search.PostJSONVersion(ctx, "/_apis/search/workitemsearchresults", body, &out, "7.1"); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -170,7 +173,7 @@ func (s *service) SearchWiki(ctx context.Context, searchText, project, wiki stri
 		"Wiki":    wiki,
 	}, orderByField, orderByDescending, includeFacets)
 	var out WikiSearchResponse
-	if err := s.c.Search.PostJSONVersion(ctx, "/_apis/search/wikisearchresults", body, &out, "7.1-preview.1"); err != nil {
+	if err := s.c.Search.PostJSONVersion(ctx, "/_apis/search/wikisearchresults", body, &out, "7.1"); err != nil {
 		return nil, err
 	}
 	return &out, nil

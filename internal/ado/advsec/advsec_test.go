@@ -28,7 +28,7 @@ func TestListAlerts_ForwardsFilters(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/alert/repositories/repo/alerts" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if got := r.URL.Query().Get("api-version"); got != "7.1-preview.1" {
+		if got := r.URL.Query().Get("api-version"); got != "7.2-preview.1" {
 			t.Errorf("api-version = %q", got)
 		}
 		q := r.URL.Query()
@@ -121,7 +121,7 @@ func TestGetAlert_DecodesResponse(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/alert/repositories/repo/alerts/42" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		if got := r.URL.Query().Get("api-version"); got != "7.1-preview.1" {
+		if got := r.URL.Query().Get("api-version"); got != "7.2-preview.1" {
 			t.Errorf("api-version = %q", got)
 		}
 		_, _ = w.Write([]byte(`{"alertId":42,"title":"secret leak","alertType":"secret","state":"fixed","severity":"critical","repositoryUrl":"https://example/repo","firstSeenDate":"2024-01-01","fixedDate":"2024-02-01"}`))

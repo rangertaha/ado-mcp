@@ -40,9 +40,12 @@ func Check(ctx context.Context, c *ado.Clients) (*Profile, error) {
 }
 
 // GetMe retrieves the profile of the authenticated user.
+//
+// "Profiles - Get" uses api-version 7.1, not a preview suffix, confirmed
+// against Microsoft's REST API docs.
 func (s *service) GetMe(ctx context.Context) (*Profile, error) {
 	var out Profile
-	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/profile/profiles/me", nil, &out, "7.1-preview.3"); err != nil {
+	if err := s.c.VSSPS.GetJSONVersion(ctx, "/_apis/profile/profiles/me", nil, &out, "7.1"); err != nil {
 		return nil, err
 	}
 	return &out, nil

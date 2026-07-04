@@ -251,6 +251,10 @@ func TestGetRun_PropagatesError(t *testing.T) {
 	}
 }
 
+// CreateRun's plan.id must be sent as a string, not a JSON number: the
+// RunCreateModel's "plan" field is a ShallowReference whose "id" is typed
+// string (the docs' own sample sends "id": "1"), confirmed against
+// Microsoft's REST API docs.
 func TestCreateRun(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -274,8 +278,8 @@ func TestCreateRun(t *testing.T) {
 		t.Errorf("body = %v", body)
 	}
 	plan, ok := body["plan"].(map[string]any)
-	if !ok || plan["id"].(float64) != 5 {
-		t.Errorf("plan = %v", body["plan"])
+	if !ok || plan["id"] != "5" {
+		t.Errorf("plan = %v, want id to be the string \"5\"", body["plan"])
 	}
 }
 
@@ -915,8 +919,8 @@ func TestHandler_createRun(t *testing.T) {
 		t.Errorf("body = %v", body)
 	}
 	plan, ok := body["plan"].(map[string]any)
-	if !ok || plan["id"].(float64) != 88 {
-		t.Errorf("plan = %v", body["plan"])
+	if !ok || plan["id"] != "88" {
+		t.Errorf("plan = %v, want id to be the string \"88\"", body["plan"])
 	}
 }
 

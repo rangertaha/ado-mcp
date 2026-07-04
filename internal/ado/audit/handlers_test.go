@@ -29,7 +29,7 @@ func TestHandler_queryLog_ForwardsAllFieldsAndWrapsList(t *testing.T) {
 		if q.Get("continuationToken") != "tok-abc" {
 			t.Errorf("continuationToken = %q", q.Get("continuationToken"))
 		}
-		_, _ = w.Write([]byte(`{"decoratedAuditLogEntries":[{"id":"e1","actionId":"Project.Created"},{"id":"e2","actionId":"Project.Deleted"}],"hasMore":false}`))
+		_, _ = w.Write([]byte(`{"decoratedAuditLogEntries":[{"id":"e1","actionId":"Project.Created"},{"id":"e2","actionId":"Project.Deleted"}],"continuationToken":"tok-next","hasMore":true}`))
 	})
 	defer srv.Close()
 
@@ -51,6 +51,9 @@ func TestHandler_queryLog_ForwardsAllFieldsAndWrapsList(t *testing.T) {
 	}
 	if out.Items[1].ID != "e2" || out.Items[1].ActionID != "Project.Deleted" {
 		t.Errorf("Items[1] = %+v", out.Items[1])
+	}
+	if out.ContinuationToken != "tok-next" {
+		t.Errorf("ContinuationToken = %q, want %q", out.ContinuationToken, "tok-next")
 	}
 }
 

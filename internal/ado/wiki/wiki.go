@@ -5,13 +5,14 @@
 package wiki
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
 	"github.com/rangertaha/ado-mcp/internal/client"
@@ -202,23 +203,30 @@ type Attachment struct {
 	Path string `json:"path,omitempty"`
 }
 
-// CreateAttachment uploads an attachment to a wiki. content is the raw file
-// bytes; binary content should be supplied base64-encoded as required by the
-// Azure DevOps wiki attachments API.
+// CreateAttachment uploads an attachment to a wiki. content is the file's
+// bytes, base64-encoded (as required by the MCP tool's own documented
+// contract, since raw binary can't safely round-trip through a JSON string).
+// The real Azure DevOps endpoint's request body is the raw byte stream
+// itself (media type application/octet-stream, not base64), confirmed
+// against Microsoft's REST API docs, so content must be decoded here before
+// it goes on the wire.
 func (s *service) CreateAttachment(ctx context.Context, project, wikiID, name, content string) (*Attachment, error) {
+	raw, err := base64.StdEncoding.DecodeString(content)
+	if err != nil {
+		return nil, fmt.Errorf("decoding base64 content: %w", err)
+	}
 	q := url.Values{}
 	q.Set("name", name)
 	path := fmt.Sprintf("/%s/_apis/wiki/wikis/%s/attachments", url.PathEscape(project), url.PathEscape(wikiID))
 	var a Attachment
-	_, err := s.c.Org.Do(ctx, client.Request{
+	if _, err := s.c.Org.Do(ctx, client.Request{
 		Method:      "PUT",
 		Path:        path,
 		Query:       q,
-		Body:        strings.NewReader(content),
+		Body:        bytes.NewReader(raw),
 		ContentType: "application/octet-stream",
 		Out:         &a,
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
 	return &a, nil

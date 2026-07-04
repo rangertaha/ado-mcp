@@ -4,6 +4,7 @@ package macros
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -130,11 +131,16 @@ func TestPublishWikiPage_UpdateUsesIfMatch(t *testing.T) {
 }
 
 // PublishWikiPageWithImages uploads attachments and substitutes {{att:NAME}}.
+// It must also decode each image's base64 content before uploading it: the
+// real Azure DevOps attachment endpoint's request body is the raw byte
+// stream, not base64, confirmed against Microsoft's REST API docs.
 func TestPublishWikiPageWithImages_SubstitutesPlaceholder(t *testing.T) {
 	var publishedContent string
+	var uploadedBody []byte
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(r.URL.Path, "/attachments"):
+			uploadedBody, _ = io.ReadAll(r.Body)
 			_, _ = w.Write([]byte(`{"name":"diagram.png","path":"/.attachments/diagram.png"}`))
 		case r.Method == http.MethodGet: // page existence probe
 			http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
@@ -148,10 +154,11 @@ func TestPublishWikiPageWithImages_SubstitutesPlaceholder(t *testing.T) {
 	})
 	defer srv.Close()
 
+	content := base64.StdEncoding.EncodeToString([]byte("png-bytes"))
 	created, _, atts, err := svc.PublishWikiPageWithImages(
 		context.Background(), "proj", "wiki", "/Design",
 		"See ![diagram]({{att:diagram.png}})",
-		[]WikiImage{{Name: "diagram.png", Content: "Ym9 G="}},
+		[]WikiImage{{Name: "diagram.png", Content: content}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -164,6 +171,9 @@ func TestPublishWikiPageWithImages_SubstitutesPlaceholder(t *testing.T) {
 	}
 	if len(atts) != 1 || atts[0].Path != "/.attachments/diagram.png" {
 		t.Errorf("attachments = %+v", atts)
+	}
+	if string(uploadedBody) != "png-bytes" {
+		t.Errorf("uploaded body = %q, want the decoded bytes %q", uploadedBody, "png-bytes")
 	}
 }
 

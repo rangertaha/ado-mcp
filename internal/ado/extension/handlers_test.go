@@ -142,11 +142,16 @@ func TestHandler_uninstall_PropagatesError(t *testing.T) {
 func TestHandler_setState_EnabledTrue_SendsNoneFlag(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{"extensionId":"ext-f","publisherId":"pub-e"}`))
+			return
+		case http.MethodPatch:
+			if r.URL.Path != "/_apis/extensionmanagement/installedextensions" {
+				t.Errorf("path = %q, want no publisher/extension segments", r.URL.Path)
+			}
+		default:
 			t.Errorf("method = %q", r.Method)
-		}
-		if r.URL.Path != "/_apis/extensionmanagement/installedextensionsbyname/pub-e/ext-f" {
-			t.Errorf("path = %q", r.URL.Path)
 		}
 		b, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(b, &body); err != nil {
@@ -177,6 +182,10 @@ func TestHandler_setState_EnabledTrue_SendsNoneFlag(t *testing.T) {
 func TestHandler_setState_EnabledFalse_SendsDisabledFlag(t *testing.T) {
 	var body map[string]any
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"extensionId":"ext-f","publisherId":"pub-e"}`))
+			return
+		}
 		b, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(b, &body); err != nil {
 			t.Fatal(err)

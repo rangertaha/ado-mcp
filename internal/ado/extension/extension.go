@@ -29,13 +29,20 @@ type service struct {
 
 // InstalledExtension describes an extension installed in the organization.
 type InstalledExtension struct {
-	ExtensionID   string `json:"extensionId,omitempty"`
-	ExtensionName string `json:"extensionName,omitempty"`
-	PublisherID   string `json:"publisherId,omitempty"`
-	PublisherName string `json:"publisherName,omitempty"`
-	Version       string `json:"version,omitempty"`
-	Flags         any    `json:"flags,omitempty"`
-	InstallState  any    `json:"installState,omitempty"`
+	ExtensionID   string        `json:"extensionId,omitempty"`
+	ExtensionName string        `json:"extensionName,omitempty"`
+	PublisherID   string        `json:"publisherId,omitempty"`
+	PublisherName string        `json:"publisherName,omitempty"`
+	Version       string        `json:"version,omitempty"`
+	Flags         any           `json:"flags,omitempty"`
+	InstallState  *InstallState `json:"installState,omitempty"`
+}
+
+// InstallState describes the current state of an installed extension.
+type InstallState struct {
+	Flags              string `json:"flags,omitempty"`
+	InstallationIssues any    `json:"installationIssues,omitempty"`
+	LastUpdated        string `json:"lastUpdated,omitempty"`
 }
 
 // --- Extension operations ---
@@ -103,30 +110,30 @@ func (s *service) Uninstall(ctx context.Context, publisherName, extensionName st
 	return err
 }
 
-// installStateUpdate is the request body for changing an installed
-// extension's enabled/disabled state.
-type installStateUpdate struct {
-	InstallState struct {
-		Flags string `json:"flags"`
-	} `json:"installState"`
-}
-
 // SetState enables or disables an installed extension. enabled=true maps to
 // the "none" flag (enabled); enabled=false maps to "disabled".
+//
+// The real "Installed Extensions - Update" endpoint takes no publisher/
+// extension path segments (unlike Get/Install/Uninstall, which use the
+// "installedextensionsbyname/{publisher}/{extension}" family) and requires
+// the full InstalledExtension object in its body, not just installState --
+// confirmed against Microsoft's REST API docs. So this fetches the current
+// extension first and PATCHes it back with installState changed.
 func (s *service) SetState(ctx context.Context, publisherName, extensionName string, enabled bool) (*InstalledExtension, error) {
-	path := "/_apis/extensionmanagement/installedextensionsbyname/" +
-		url.PathEscape(publisherName) + "/" + url.PathEscape(extensionName)
+	ext, err := s.Get(ctx, publisherName, extensionName)
+	if err != nil {
+		return nil, err
+	}
 	flags := "disabled"
 	if enabled {
 		flags = "none"
 	}
-	var body installStateUpdate
-	body.InstallState.Flags = flags
+	ext.InstallState = &InstallState{Flags: flags}
 	var out InstalledExtension
 	if _, err := s.c.ExtMgmt.Do(ctx, client.Request{
 		Method:     http.MethodPatch,
-		Path:       path,
-		Body:       body,
+		Path:       "/_apis/extensionmanagement/installedextensions",
+		Body:       ext,
 		APIVersion: apiVersion,
 		Out:        &out,
 	}); err != nil {

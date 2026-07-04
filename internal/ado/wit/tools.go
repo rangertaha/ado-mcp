@@ -145,7 +145,7 @@ func Register(s *server.Server, c *ado.Clients) {
 	server.Register(s, server.ToolDef{
 		Name:        "wit_create_attachment",
 		Title:       "Upload work item attachment",
-		Description: "Upload an attachment and get a reference URL. Binary content must be base64-encoded. Then call wit_add_relation with rel=\"AttachedFile\" and the returned url to attach it to a work item.",
+		Description: "Upload an attachment and get a reference URL. Content must be base64-encoded; it is decoded before upload. Then call wit_add_relation with rel=\"AttachedFile\" and the returned url to attach it to a work item.",
 		Write:       true,
 	}, svc.createAttachment)
 
@@ -385,7 +385,7 @@ func (s *service) addRelation(ctx context.Context, _ *mcp.CallToolRequest, in Ad
 type CreateAttachmentInput struct {
 	Project  string `json:"project" jsonschema:"project name or ID"`
 	FileName string `json:"fileName" jsonschema:"attachment file name, e.g. log.txt"`
-	Content  string `json:"content" jsonschema:"file content; binary data must be base64-encoded"`
+	Content  string `json:"content" jsonschema:"file content, base64-encoded"`
 }
 
 func (s *service) createAttachment(ctx context.Context, _ *mcp.CallToolRequest, in CreateAttachmentInput) (*mcp.CallToolResult, *AttachmentReference, error) {

@@ -8,6 +8,8 @@
 
 An **Azure DevOps** [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, written in Go, that exposes the Azure DevOps REST API (plus **7pace Timetracker**) as tools an LLM client (Claude Desktop/Code, Cursor, and others) can call. See the [**Documentation**](https://rangertaha.github.io/ado-mcp/) for more details.
 
+**In this README**, roughly shallow to deep: [Install](#install) → [Features](#features) → [Configuration](#configuration) → [CLI](#cli) → [Toolsets](#toolsets) → [Tools](#tools) → [Prompts](#prompts-workflows) → [Architecture](#architecture) → [Development](#development) → [Changelog](#changelog). The [docs site](https://rangertaha.github.io/ado-mcp/) mirrors this same path as separate pages, if you'd rather not scroll.
+
 ## Install
 
 Prebuilt binaries are published on the [latest release](https://github.com/rangertaha/ado-mcp/releases/latest). Download the archive for your platform, extract the `ado` binary, and put it on your `PATH`:
@@ -591,7 +593,7 @@ internal/notes         local notes store (SQLite): notes + key/value config, opt
 
 The `mcp` subcommand loads config, registers the enabled toolsets, and serves over stdio; `test` checks credentials; `note` operates on the local notes store.
 
-Each service area follows the same shape: a `service` wrapping the shared REST clients exposes typed operations, and a `Register` function registers thin MCP tool handlers for them. Adding a new area is a matter of dropping in a package and listing it in `cmd/ado`.
+Each service area follows the same shape: a `service` wrapping the shared REST clients exposes typed operations, and a `Register` function registers thin MCP tool handlers for them. Adding a new area is a matter of dropping in a package and listing it in `cmd/ado`. See the [docs site's Architecture page](https://rangertaha.github.io/ado-mcp/architecture/) for the full request-flow walkthrough.
 
 </details>
 
@@ -602,10 +604,14 @@ Each service area follows the same shape: a `service` wrapping the shared REST c
 
 ```sh
 make test        # go test -race ./...
+make cover       # run tests and print a coverage summary
 make vet         # go vet ./...
 make fmt-check   # gofmt verification
+make lint        # golangci-lint
 make all         # fmt-check + vet + lint + test + build
 ```
+
+Releases are tag-triggered (GoReleaser via CI); `make next`/`make bump` compute and tag the next version from conventional commits. See the [docs site's Development page](https://rangertaha.github.io/ado-mcp/development/) for the full releasing workflow.
 
 ### Smoke-testing the protocol
 

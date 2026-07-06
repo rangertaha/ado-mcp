@@ -17,8 +17,17 @@ A built-in workflow: keep engineering **notes** (stored locally in SQLite under 
 - **Built on the official SDK**: uses [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) (v1).
 - **Response caching**: GET responses are cached in memory for a short TTL (`ADO_CACHE_TTL`, default 30s) and any write instantly invalidates the cache, so repeated reads within a task are fast without risking stale data after a mutation.
 
-## Next steps
+## Documentation map
 
-- [Install](install.md) the server.
-- Set up [Configuration](configuration.md) (environment variables and MCP client config).
-- Browse the available [Toolsets](toolsets.md).
+Each page goes one level deeper than the last:
+
+1. [Install](install.md) — get the `ado` binary onto your machine.
+2. [Configuration](configuration.md) — environment variables and MCP client setup.
+3. [CLI](cli.md) — the `ado mcp` / `ado test` / `ado note` command tree.
+4. [Toolsets](toolsets.md) — the 34 toolsets and what each covers, for picking an `ADO_TOOLSETS` subset.
+5. [Tools](tools.md) — every individual tool, grouped by toolset, with its full description.
+6. [Prompts](prompts.md) — the built-in slash-command workflows and composite macro tools.
+7. [Architecture](architecture.md) — how the server is put together internally.
+8. [Development](development.md) — building, testing, linting, and smoke-testing the protocol.
+
+New to the project? Start at [Install](install.md) and follow the numbers down. Looking for one specific tool? Jump straight to [Tools](tools.md) — every page stands on its own.

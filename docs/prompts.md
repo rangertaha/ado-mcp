@@ -21,3 +21,7 @@ MCP clients surface these prompts as **slash commands** automatically (e.g. in C
 - `macro_complete_pull_request`: fetches the PR's last merge commit, then merges with the chosen options.
 - `macro_create_bug`: creates a Bug from common fields and optionally adds a comment in one call.
 - `macro_publish_wiki_page`: creates or updates a wiki page and reports which it did.
+
+## Next: how it's built
+
+That's the full user-facing surface. See [Architecture](architecture.md) for how the server itself is put together.

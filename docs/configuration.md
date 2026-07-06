@@ -43,3 +43,7 @@ For Claude Code: `claude mcp add ado --env ADO_ORG_URL=... --env ADO_PAT=... -- 
 ## Local development
 
 The repo ships a committed [`.mcp.json`](https://github.com/rangertaha/ado-mcp/blob/main/.mcp.json) that runs the server straight from source (`go run ./cmd/ado mcp`), so changes take effect on the next session without a build step. It reads credentials from your environment (no secrets in the repo). Run `cp .env.example .env` and fill it in, or export `ADO_ORG_URL` and `ADO_PAT` (and optionally `SEVENPACE_ORG`/`SEVENPACE_TOKEN`) before launching Claude Code in this directory. A local `.claude/settings.local.json` auto-trusts the server via `"enableAllProjectMcpServers": true`.
+
+## Next: the CLI
+
+With credentials in place, see the [CLI](cli.md) reference for `ado test` (verify the connection) and `ado note` (the local notes store).

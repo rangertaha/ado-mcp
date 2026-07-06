@@ -102,6 +102,21 @@ Grows to **274 tools across 34 toolsets** and **7 workflow prompts**, adding the
   indefinitely; and a 429 (rate-limited) response now surfaces its
   `Retry-After` value and never triggers a spurious API-version retry.
 
+## [0.1.1] - 2026-06-29
+
+### Fixed
+
+- **Release archive naming**: release archives are now named without a version
+  segment (e.g. `ado-mcp_darwin_arm64.tar.gz` instead of
+  `ado-mcp_0.1.0_darwin_arm64.tar.gz`), so the `releases/latest/download/...`
+  links used throughout the install instructions keep resolving across
+  releases instead of going stale the moment a new version ships.
+
+### Changed
+
+- Assorted README/docs polish (install instructions, configuration table,
+  tool/prompt listings).
+
 ## [0.1.0] - 2026-06-29
 
 Initial release: a Go MCP server exposing broad Azure DevOps coverage plus
@@ -169,5 +184,6 @@ Initial release: a Go MCP server exposing broad Azure DevOps coverage plus
   the order the server lists them.
 
 [Unreleased]: https://github.com/rangertaha/ado-mcp/compare/v0.1.2...HEAD
-[0.1.2]: https://github.com/rangertaha/ado-mcp/compare/v0.1.0...v0.1.2
+[0.1.2]: https://github.com/rangertaha/ado-mcp/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/rangertaha/ado-mcp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/rangertaha/ado-mcp/releases/tag/v0.1.0

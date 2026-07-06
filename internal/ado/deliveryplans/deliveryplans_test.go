@@ -27,7 +27,7 @@ func TestListPlans_GetsProjectScopedPath(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/proj/_apis/work/plans" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`[{"id":"p1","name":"Roadmap"},{"id":"p2","name":"Q3 Plan","type":"deliverytimelineview"}]`))
+		_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"p1","name":"Roadmap"},{"id":"p2","name":"Q3 Plan","type":"deliverytimelineview"}]}`))
 	})
 	defer srv.Close()
 
@@ -48,7 +48,7 @@ func TestListPlans_PathEscapesProject(t *testing.T) {
 		if r.URL.EscapedPath() != "/My%20Project/_apis/work/plans" {
 			t.Errorf("path = %q", r.URL.EscapedPath())
 		}
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 
@@ -121,7 +121,7 @@ func TestHandler_listPlans_RequestsExpectedProjectAndWrapsList(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/handler-proj/_apis/work/plans" {
 			t.Errorf("%s %s", r.Method, r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`[{"id":"hp1","name":"Handler Plan 1"},{"id":"hp2","name":"Handler Plan 2"}]`))
+		_, _ = w.Write([]byte(`{"count":2,"value":[{"id":"hp1","name":"Handler Plan 1"},{"id":"hp2","name":"Handler Plan 2"}]}`))
 	})
 	defer srv.Close()
 

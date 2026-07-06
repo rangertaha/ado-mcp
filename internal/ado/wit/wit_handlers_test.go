@@ -288,10 +288,10 @@ func TestHandler_listDeletedWorkItems_WrapsList(t *testing.T) {
 		}
 		calls++
 		if calls == 1 {
-			_, _ = w.Write([]byte(`[{"id":7}]`))
+			_, _ = w.Write([]byte(`{"count":1,"value":[{"id":7}]}`))
 			return
 		}
-		_, _ = w.Write([]byte(`[{"id":7,"name":"Bug-7"}]`))
+		_, _ = w.Write([]byte(`{"count":1,"value":[{"id":7,"name":"Bug-7"}]}`))
 	})
 	defer srv.Close()
 

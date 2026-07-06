@@ -17,6 +17,7 @@ import (
 	"net/url"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
+	"github.com/rangertaha/ado-mcp/internal/client"
 )
 
 // Name is the toolset name used for enable/disable filtering.
@@ -42,15 +43,16 @@ type Plan struct {
 
 // ListPlans lists the delivery plans defined in a project.
 //
-// The real endpoint's response is a plain top-level JSON array of Plan (not
-// a {"value":[...]} envelope), confirmed against Microsoft's REST API docs.
+// The real endpoint's response is a {"count":...,"value":[...]} envelope
+// (confirmed live against the real plans endpoint, which contradicts the
+// docs' plain-array example response).
 func (s *service) ListPlans(ctx context.Context, project string) ([]Plan, error) {
-	var out []Plan
+	var out client.List[Plan]
 	path := fmt.Sprintf("/%s/_apis/work/plans", url.PathEscape(project))
 	if err := s.c.Org.GetJSON(ctx, path, nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out.Value, nil
 }
 
 // GetPlan returns a single delivery plan's metadata by ID. The response

@@ -284,8 +284,9 @@ func TestGetRevision(t *testing.T) {
 
 // ListDeletedWorkItems must call GET recyclebin twice: once with no "ids" to
 // get shallow {id,url} references, then again with those IDs to get full
-// detail. Both are plain JSON arrays, not {value,count} envelopes (confirmed
-// against Microsoft's REST API docs, including live example responses).
+// detail. Both are {value,count} envelopes (confirmed live against the real
+// recyclebin endpoint, which contradicts the docs' plain-array example
+// response).
 func TestListDeletedWorkItems(t *testing.T) {
 	var calls int
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -298,12 +299,12 @@ func TestListDeletedWorkItems(t *testing.T) {
 			if r.URL.Query().Has("ids") {
 				t.Errorf("first call must not send ids, got %q", r.URL.RawQuery)
 			}
-			_, _ = w.Write([]byte(`[{"id":7},{"id":9}]`))
+			_, _ = w.Write([]byte(`{"count":2,"value":[{"id":7},{"id":9}]}`))
 		case 2:
 			if got := r.URL.Query().Get("ids"); got != "7,9" {
 				t.Errorf("ids = %q, want %q", got, "7,9")
 			}
-			_, _ = w.Write([]byte(`[{"id":7,"name":"Bug 7","project":"Proj","type":"Bug","deletedBy":"ada"},{"id":9,"name":"Bug 9"}]`))
+			_, _ = w.Write([]byte(`{"count":2,"value":[{"id":7,"name":"Bug 7","project":"Proj","type":"Bug","deletedBy":"ada"},{"id":9,"name":"Bug 9"}]}`))
 		default:
 			t.Errorf("unexpected extra call %d", calls)
 		}
@@ -327,7 +328,7 @@ func TestListDeletedWorkItems_EmptySkipsSecondCall(t *testing.T) {
 	var calls int
 	svc, srv := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`{"count":0,"value":[]}`))
 	})
 	defer srv.Close()
 

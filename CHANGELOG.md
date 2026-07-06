@@ -48,6 +48,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `github.com/rangertaha/ado-mcp/cmd/ado`. Update MCP client configs to run
   `ado mcp`.
 
+### Fixed
+
+- **Pagination**: `graph_list_users`/`graph_list_groups`, `advsec_list_alerts`,
+  `audit_query_log`, `dtask_list_deployment_group_targets`,
+  `pipelines_list_builds`, `release_list_definitions`/`list_releases`/
+  `list_deployments`, `wit_list_comments`, and `test_list_configurations`/
+  `list_suites`/`list_cases` now return a `continuationToken` and actually
+  page past the first batch of results, instead of silently discarding
+  next-page data returned by Azure DevOps.
+- **Wrong response envelopes**: `wit_list_deleted_work_items` and
+  `deliveryplans_list` now decode Azure DevOps' actual `{count,value}` list
+  envelope instead of a bare JSON array, which previously made both calls
+  fail every time regardless of whether any data existed.
+- **Corrupted attachments**: `wiki_create_attachment`, `wit_create_attachment`,
+  and `macro_publish_wiki_page_with_images` now decode their base64 content
+  before uploading; previously the base64 text itself was stored as the
+  file's bytes, corrupting every attachment.
+- **Wrong request shapes rejected by Azure DevOps**: `extension_set_state`
+  (wrong endpoint/body for the real Update API), `wit_batch_update` (wrong
+  HTTP method on the outer batch dispatch), `test_create_run` (a numeric
+  plan ID sent where a string is required), and
+  `processes_create_behavior`'s `inherits` field (was sending the response
+  shape instead of the documented request shape) now match Azure DevOps'
+  actual API contracts.
+- **Wrong API versions**: `profile`, `search`, `memberentitlement`, `graph`'s
+  descriptor lookup, `advsec` (introduced at a later API version than
+  previously assumed), and `approvals`' plain endpoints (as opposed to its
+  check-configuration endpoints) now request the correct `api-version`.
+- **Wrong org/project URL scoping**: `dtask_create_variable_group` and
+  `serviceendpoint_create`/`serviceendpoint_update` now hit Azure DevOps'
+  actual organization-scoped endpoints instead of a project-scoped path that
+  doesn't exist for those operations.
+- **git branch references**: `git_list_commits`, `git_get_file`,
+  `git_create_branch`, and `git_push_file` now accept a fully-qualified ref
+  (e.g. `refs/heads/main`, the form returned by a repository's default
+  branch or a pull request's ref names) as readily as a bare branch name,
+  instead of silently failing to match anything.
+- **Notes search/filter**: a literal `%` or `_` in `notes_list`'s `search` or
+  `user` filter no longer matches unrelated notes (SQL `LIKE` wildcards are
+  now escaped).
+- **Reliability**: the notes SQLite store no longer returns sporadic
+  "database is locked" errors under concurrent tool calls; the server now
+  shuts down cleanly on SIGINT/SIGTERM instead of reporting every ordinary
+  stop as a fatal error; an unrecognized `ADO_TOOLSETS` entry now fails
+  startup with a clear message instead of silently registering fewer tools
+  (or, if every entry is unrecognized, zero tools at all); the HTTP response
+  cache is now bounded so a long-running server doesn't accumulate memory
+  indefinitely; and a 429 (rate-limited) response now surfaces its
+  `Retry-After` value and never triggers a spurious API-version retry.
+
 ## [0.1.0] - 2026-06-29
 
 Initial release: a Go MCP server exposing broad Azure DevOps coverage plus

@@ -278,31 +278,32 @@ func (s *service) GetRevision(ctx context.Context, project string, id, revisionN
 // ListDeletedWorkItems returns the work items in a project's recycle bin,
 // with full detail (name, project, type, deletedBy, deletedDate).
 //
-// Azure DevOps splits this into two real operations, both plain JSON arrays
-// rather than {value,count} envelopes (confirmed against Microsoft's REST API
-// docs, including live example responses): GET recyclebin with no "ids"
-// returns only shallow {id,url} references, and the full detail requires a
-// second call to the same path with those IDs via "ids". This does both.
+// Azure DevOps splits this into two real operations, both {value,count}
+// envelopes (confirmed live against the real recyclebin endpoint, which
+// contradicts the docs' plain-array example response): GET recyclebin with
+// no "ids" returns only shallow {id,url} references, and the full detail
+// requires a second call to the same path with those IDs via "ids". This
+// does both.
 func (s *service) ListDeletedWorkItems(ctx context.Context, project string) ([]DeletedWorkItem, error) {
-	var refs []workItemDeleteShallowRef
+	var refs client.List[workItemDeleteShallowRef]
 	path := fmt.Sprintf("/%s/_apis/wit/recyclebin", url.PathEscape(project))
 	if err := s.c.Org.GetJSON(ctx, path, nil, &refs); err != nil {
 		return nil, err
 	}
-	if len(refs) == 0 {
+	if len(refs.Value) == 0 {
 		return nil, nil
 	}
-	ids := make([]string, len(refs))
-	for i, r := range refs {
+	ids := make([]string, len(refs.Value))
+	for i, r := range refs.Value {
 		ids[i] = strconv.Itoa(r.ID)
 	}
 	q := url.Values{}
 	q.Set("ids", strings.Join(ids, ","))
-	var out []DeletedWorkItem
+	var out client.List[DeletedWorkItem]
 	if err := s.c.Org.GetJSON(ctx, path, q, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out.Value, nil
 }
 
 // GetDeletedWorkItem returns a single deleted work item from the recycle bin.

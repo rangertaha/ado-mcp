@@ -4,8 +4,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -225,6 +230,68 @@ func TestMcpCommand_Structure(t *testing.T) {
 	}
 }
 
+// runMCP treats a closed stdin (EOF on the stdio transport) the same as any
+// other clean transport shutdown, distinct from the SIGINT/SIGTERM path
+// covered by TestRunMCP_ExitsCleanlyOnContextCancellation: here the context
+// is never canceled at all, so srv.Run must return nil on its own.
+func TestRunMCP_ExitsCleanlyOnStdinEOF(t *testing.T) {
+	t.Setenv("ADO_ORG_URL", "https://dev.azure.com/faketestorg")
+	t.Setenv("ADO_PAT", "faketoken")
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	oldStdin := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = oldStdin }()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- runMCP(context.Background(), nil) }()
+
+	time.Sleep(100 * time.Millisecond)
+	_ = w.Close() // EOF on stdin, as if the MCP client/host closed the pipe
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("runMCP() after stdin EOF = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runMCP did not return after stdin EOF")
+	}
+}
+
+func TestRunMCP_ReturnsConfigError(t *testing.T) {
+	t.Chdir(t.TempDir()) // no ambient .env to interfere
+	t.Setenv("ADO_ORG_URL", "")
+	t.Setenv("ADO_PAT", "")
+
+	err := runMCP(context.Background(), nil)
+	if err == nil {
+		t.Fatal("expected a configuration error when ADO_ORG_URL/ADO_PAT are unset")
+	}
+	if !strings.Contains(err.Error(), "configuration error") {
+		t.Errorf("err = %v, want it to mention a configuration error", err)
+	}
+}
+
+// A misspelled or nonexistent ADO_TOOLSETS entry fails app.Assemble, which
+// runMCP must surface directly (the branch below the config.Load check).
+func TestRunMCP_ReturnsAssembleError(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ADO_ORG_URL", "https://dev.azure.com/faketestorg")
+	t.Setenv("ADO_PAT", "faketoken")
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	t.Setenv("ADO_TOOLSETS", "bogus_nonexistent_toolset")
+
+	err := runMCP(context.Background(), nil)
+	if err == nil {
+		t.Fatal("expected an error from app.Assemble for an unrecognized toolset")
+	}
+}
+
 func TestTestCommand_Structure(t *testing.T) {
 	cmd := testCommand()
 	if cmd.Name != "test" {
@@ -233,6 +300,144 @@ func TestTestCommand_Structure(t *testing.T) {
 	if cmd.Action == nil {
 		t.Error("expected an Action")
 	}
+}
+
+func TestTestCommand_ReturnsConfigError(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ADO_ORG_URL", "")
+	t.Setenv("ADO_PAT", "")
+
+	err := testCommand().Run(context.Background(), []string{"ado", "test"})
+	if err == nil {
+		t.Fatal("expected a configuration error when ADO_ORG_URL/ADO_PAT are unset")
+	}
+	if !strings.Contains(err.Error(), "configuration error") {
+		t.Errorf("err = %v, want it to mention a configuration error", err)
+	}
+}
+
+func TestTestCommand_ReturnsConnectionError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	t.Chdir(t.TempDir())
+	t.Setenv("ADO_ORG_URL", srv.URL)
+	t.Setenv("ADO_PAT", "faketoken")
+
+	err := testCommand().Run(context.Background(), []string{"ado", "test"})
+	if err == nil {
+		t.Fatal("expected an error when the profile check fails")
+	}
+	if !strings.Contains(err.Error(), "connecting to") {
+		t.Errorf("err = %v, want it to mention connecting to the org", err)
+	}
+}
+
+func TestTestCommand_SucceedsAndPrintsIdentity(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":           "u1",
+			"displayName":  "Ada Lovelace",
+			"emailAddress": "ada@example.com",
+		})
+	}))
+	defer srv.Close()
+
+	t.Chdir(t.TempDir())
+	t.Setenv("ADO_ORG_URL", srv.URL)
+	t.Setenv("ADO_PAT", "faketoken")
+
+	out, err := captureStdout(t, func() error {
+		return testCommand().Run(context.Background(), []string{"ado", "test"})
+	})
+	if err != nil {
+		t.Fatalf("test command: %v", err)
+	}
+	if !strings.Contains(out, "OK  connected to "+srv.URL) {
+		t.Errorf("output = %q, missing connected-to line", out)
+	}
+	if !strings.Contains(out, "Ada Lovelace <ada@example.com>") {
+		t.Errorf("output = %q, missing identity with email", out)
+	}
+}
+
+// A profile with no email address exercises the other branch of the
+// "who" formatting (display name alone, no angle-bracketed address).
+func TestTestCommand_SucceedsWithoutEmail(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":          "u1",
+			"displayName": "Service Account",
+		})
+	}))
+	defer srv.Close()
+
+	t.Chdir(t.TempDir())
+	t.Setenv("ADO_ORG_URL", srv.URL)
+	t.Setenv("ADO_PAT", "faketoken")
+
+	out, err := captureStdout(t, func() error {
+		return testCommand().Run(context.Background(), []string{"ado", "test"})
+	})
+	if err != nil {
+		t.Fatalf("test command: %v", err)
+	}
+	if !strings.Contains(out, "authenticated as Service Account\n") {
+		t.Errorf("output = %q, want the bare display name with no email", out)
+	}
+}
+
+// main() itself calls os.Exit on error, so it can't be exercised in-process;
+// this re-invokes the test binary as a subprocess that calls main() directly,
+// covering both the error (exit 1) and success (exit 0) branches.
+// subprocessArgSep joins/splits multi-word program args through the
+// ADO_MAIN_SUBPROCESS_ARGS environment variable (an ASCII unit separator,
+// unlikely to collide with real argument text).
+const subprocessArgSep = "\x1f"
+
+func TestMain_SubprocessBehavior(t *testing.T) {
+	if argsCSV := os.Getenv("ADO_MAIN_SUBPROCESS_ARGS"); argsCSV != "" {
+		// Rebuild os.Args as main() would see it for a real invocation:
+		// argv[0] plus the subcommand/flags under test.
+		os.Args = append([]string{os.Args[0]}, strings.Split(argsCSV, subprocessArgSep)...)
+		main()
+		return
+	}
+
+	t.Run("unknown subcommand exits 1 and prints to stderr", func(t *testing.T) {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMain_SubprocessBehavior$")
+		cmd.Env = append(os.Environ(), "ADO_MAIN_SUBPROCESS_ARGS=bogus-subcommand")
+		out, err := cmd.CombinedOutput()
+
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("expected the subprocess to exit non-zero, got err=%v, output=%s", err, out)
+		}
+		if exitErr.ExitCode() != 1 {
+			t.Errorf("exit code = %d, want 1; output=%s", exitErr.ExitCode(), out)
+		}
+		if !strings.Contains(string(out), "ado: ") {
+			t.Errorf("expected stderr prefixed with %q, got: %s", "ado: ", out)
+		}
+	})
+
+	t.Run("successful subcommand exits 0", func(t *testing.T) {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMain_SubprocessBehavior$")
+		cmd.Env = append(os.Environ(),
+			"ADO_MAIN_SUBPROCESS_ARGS=note"+subprocessArgSep+"list",
+			"ADO_MCP_HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("expected a clean exit, got err=%v, output=%s", err, out)
+		}
+		if !strings.Contains(string(out), "no notes") {
+			t.Errorf("output = %s", out)
+		}
+	})
 }
 
 // --- openStore ---
@@ -415,5 +620,162 @@ func TestNoteUpdateCommand_InvalidID(t *testing.T) {
 	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "update", "notanumber", "--summary", "x"})
 	if err == nil {
 		t.Fatal("expected an error for a non-numeric ID")
+	}
+}
+
+// brokenDataDirHome returns an ADO_MCP_HOME whose "data" subdirectory can
+// never be created (a regular file already occupies that path), so any
+// openStore() call underneath it fails deterministically at
+// app.OpenJournal/EnsureDirs's os.MkdirAll.
+func brokenDataDirHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "data"), []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func TestNoteAddCommand_InvalidStop(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "add", "--stop", "not-a-time", "something"})
+	if err == nil {
+		t.Fatal("expected an error for an invalid --stop value")
+	}
+}
+
+func TestNoteAddCommand_OpenStoreFailure(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", brokenDataDirHome(t))
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "add", "something"})
+	if err == nil {
+		t.Fatal("expected an error when the notes store cannot be opened")
+	}
+}
+
+func TestNoteListCommand_OpenStoreFailure(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", brokenDataDirHome(t))
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "list"})
+	if err == nil {
+		t.Fatal("expected an error when the notes store cannot be opened")
+	}
+}
+
+// A note added without --project must print "-" as its project column
+// placeholder, the other branch of noteListCommand's empty-project check.
+func TestNoteListCommand_ShowsDashForEmptyProject(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	ctx := context.Background()
+
+	if _, err := captureStdout(t, func() error {
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "add", "noprojectnote"})
+	}); err != nil {
+		t.Fatalf("note add: %v", err)
+	}
+
+	out, err := captureStdout(t, func() error {
+		return newNoteRoot().Run(ctx, []string{"ado", "note", "list"})
+	})
+	if err != nil {
+		t.Fatalf("note list: %v", err)
+	}
+	fields := strings.Fields(out)
+	if len(fields) < 3 || fields[2] != "-" {
+		t.Errorf("expected %q as the project placeholder, got fields=%v (output=%q)", "-", fields, out)
+	}
+}
+
+func TestNoteUpdateCommand_OpenStoreFailure(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", brokenDataDirHome(t))
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "update", "1", "--summary", "x"})
+	if err == nil {
+		t.Fatal("expected an error when the notes store cannot be opened")
+	}
+}
+
+func TestNoteUpdateCommand_NonexistentID(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "update", "9999", "--summary", "x"})
+	if err == nil {
+		t.Fatal("expected an error updating a note ID that doesn't exist")
+	}
+}
+
+func addNote(t *testing.T, ctx context.Context, args ...string) string {
+	t.Helper()
+	out, err := captureStdout(t, func() error {
+		return newNoteRoot().Run(ctx, append([]string{"ado", "note", "add"}, args...))
+	})
+	if err != nil {
+		t.Fatalf("note add: %v", err)
+	}
+	return strings.TrimPrefix(strings.Fields(out)[1], "#")
+}
+
+func TestNoteUpdateCommand_InvalidStart(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	ctx := context.Background()
+	id := addNote(t, ctx, "something")
+
+	if err := newNoteRoot().Run(ctx, []string{"ado", "note", "update", id, "--start", "not-a-time"}); err == nil {
+		t.Fatal("expected an error for an invalid --start value")
+	}
+}
+
+func TestNoteUpdateCommand_InvalidStop(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	ctx := context.Background()
+	id := addNote(t, ctx, "something")
+
+	if err := newNoteRoot().Run(ctx, []string{"ado", "note", "update", id, "--stop", "not-a-time"}); err == nil {
+		t.Fatal("expected an error for an invalid --stop value")
+	}
+}
+
+// Exercises every optional field flag on `note update` in one call, covering
+// each cmd.IsSet(...) branch's true side (the false side is already covered
+// by the other update tests, which each set only a subset of flags).
+func TestNoteUpdateCommand_AllFields(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	ctx := context.Background()
+	id := addNote(t, ctx, "original")
+
+	out, err := captureStdout(t, func() error {
+		return newNoteRoot().Run(ctx, []string{
+			"ado", "note", "update", id,
+			"--summary", "revised",
+			"--date", "2026-01-02",
+			"--start", "2026-01-02T09:00:00Z",
+			"--stop", "2026-01-02T17:00:00Z",
+			"--body", "full body",
+			"--project", "Proj",
+			"--env", "prod",
+			"--service", "svc",
+			"--version", "1.2.3",
+			"--repo", "repo",
+			"--branch", "main",
+			"--users", "alice,bob",
+		})
+	})
+	if err != nil {
+		t.Fatalf("note update: %v", err)
+	}
+	if !strings.Contains(out, "updated #"+id) || !strings.Contains(out, "revised") {
+		t.Errorf("note update output = %q", out)
+	}
+}
+
+func TestNoteDeleteCommand_OpenStoreFailure(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", brokenDataDirHome(t))
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "delete", "1"})
+	if err == nil {
+		t.Fatal("expected an error when the notes store cannot be opened")
+	}
+}
+
+func TestNoteDeleteCommand_NonexistentID(t *testing.T) {
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+	err := newNoteRoot().Run(context.Background(), []string{"ado", "note", "delete", "9999"})
+	if err == nil {
+		t.Fatal("expected an error deleting a note ID that doesn't exist")
 	}
 }

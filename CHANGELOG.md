@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-07-06
+
+Grows to **274 tools across 34 toolsets** and **7 workflow prompts**, adding the `ado` CLI, a local notes store with optional 7pace sync, and a broad correctness pass across the existing toolset (pagination, response envelopes, request shapes, API versions, and URL scoping).
+
 ### Added
 
 - **`ado` command-line tool** (built on `urfave/cli`): `ado mcp` runs the MCP
@@ -164,5 +168,6 @@ Initial release: a Go MCP server exposing broad Azure DevOps coverage plus
   request query and selects the newest matching supported version independent of
   the order the server lists them.
 
-[Unreleased]: https://github.com/rangertaha/ado-mcp/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/rangertaha/ado-mcp/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/rangertaha/ado-mcp/compare/v0.1.0...v0.1.2
 [0.1.0]: https://github.com/rangertaha/ado-mcp/releases/tag/v0.1.0

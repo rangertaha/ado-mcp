@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urfave/cli/v3"
 )
@@ -169,6 +170,48 @@ func TestNoteUpdateCommand_Flags(t *testing.T) {
 		if !names[want] {
 			t.Errorf("noteUpdateCommand() flags = %v, missing %q", names, want)
 		}
+	}
+}
+
+// runMCP wires signal.NotifyContext(ctx, SIGINT, SIGTERM) around the served
+// context specifically so an MCP client/host stopping the stdio subprocess
+// (its normal, expected shutdown path) cancels it. That cancellation must be
+// treated as a clean shutdown, not surfaced as a fatal error: cmd/ado's
+// main() prints any non-nil error from the command tree to stderr and calls
+// os.Exit(1), which would make every ordinary shutdown look like a crash to
+// process supervisors and MCP hosts checking the exit code.
+func TestRunMCP_ExitsCleanlyOnContextCancellation(t *testing.T) {
+	t.Setenv("ADO_ORG_URL", "https://dev.azure.com/faketestorg")
+	t.Setenv("ADO_PAT", "faketoken")
+	t.Setenv("ADO_MCP_HOME", t.TempDir())
+
+	// Give the server a stdin it will never receive input on, so it just
+	// waits for a request the way it would with an idle MCP client.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	defer func() { _ = w.Close() }()
+	oldStdin := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = oldStdin }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() { errCh <- runMCP(ctx, nil) }()
+
+	// Let the server finish starting up, then cancel: this is exactly what
+	// SIGINT/SIGTERM does via signal.NotifyContext inside runMCP.
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Errorf("runMCP() after context cancellation = %v, want nil (a signal-triggered shutdown must not be reported as an error)", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("runMCP did not return after context cancellation")
 	}
 }
 

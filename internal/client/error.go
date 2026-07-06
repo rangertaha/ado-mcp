@@ -23,6 +23,13 @@ type APIError struct {
 	Message    string // human-readable message extracted from the body
 	TypeKey    string // Azure DevOps "typeKey", when present
 	Body       string // raw response body (truncated)
+
+	// RetryAfter is the raw "Retry-After" response header value (seconds, or
+	// an HTTP-date), when present. Azure DevOps sets this on HTTP 429
+	// responses once a caller exceeds its TSTU rate-limit budget; surfacing
+	// it lets a caller (or the LLM driving this MCP server) know to wait
+	// before retrying instead of treating the failure as opaque.
+	RetryAfter string
 }
 
 // Error implements the error interface.
@@ -33,6 +40,9 @@ func (e *APIError) Error() string {
 	}
 	if msg == "" {
 		msg = "(no response body)"
+	}
+	if e.RetryAfter != "" {
+		return fmt.Sprintf("%s %s -> HTTP %d: %s (Retry-After: %s)", e.Method, e.URL, e.StatusCode, msg, e.RetryAfter)
 	}
 	return fmt.Sprintf("%s %s -> HTTP %d: %s", e.Method, e.URL, e.StatusCode, msg)
 }
@@ -45,12 +55,13 @@ type adoErrorBody struct {
 
 // parseAPIError builds an *APIError from a failed response, best-effort decoding
 // the Azure DevOps / 7pace error envelope.
-func parseAPIError(method string, u *url.URL, status int, body []byte) *APIError {
+func parseAPIError(method string, u *url.URL, status int, header http.Header, body []byte) *APIError {
 	e := &APIError{
 		Method:     method,
 		URL:        u.RequestURI(),
 		StatusCode: status,
 		Body:       truncate(strings.TrimSpace(string(body)), 2000),
+		RetryAfter: header.Get("Retry-After"),
 	}
 	var env adoErrorBody
 	if json.Unmarshal(body, &env) == nil {

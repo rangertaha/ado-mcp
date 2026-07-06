@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -148,6 +149,62 @@ func TestOpenJournal_ErrorsWhenDataDirEmpty(t *testing.T) {
 	if _, err := os.Stat(notes.DBPath("")); err == nil {
 		t.Fatal("OpenJournal must not create a notes database in the working directory")
 	}
+}
+
+// TestAssemble_RejectsUnknownToolsetNames guards against a regression where a
+// misspelled or entirely nonexistent ADO_TOOLSETS entry was silently
+// accepted: ToolsetEnabled simply never matched it, so it contributed zero
+// tools with no diagnostic. Worse, a value that matches no known toolset at
+// all (and isn't "all") makes AllToolsets report false, so *every* toolset -
+// Azure DevOps, notes, and 7pace alike - is silently skipped and the server
+// starts "successfully" exposing zero tools, which is indistinguishable from
+// a working configuration until you count the tools. Assemble must instead
+// fail fast with a clear error naming the bad entry.
+func TestAssemble_RejectsUnknownToolsetNames(t *testing.T) {
+	t.Run("misspelled entry among otherwise-valid ones", func(t *testing.T) {
+		cfg := testConfig(t)
+		cfg.Toolsets = []string{"cor", "wit"} // "cor" is a typo of "core"
+
+		_, _, err := Assemble(cfg, "test-version")
+		if err == nil {
+			t.Fatal("expected Assemble to reject the misspelled toolset name \"cor\", got no error")
+		}
+		if !strings.Contains(err.Error(), "cor") {
+			t.Errorf("error %q does not mention the unrecognized name %q", err.Error(), "cor")
+		}
+	})
+
+	t.Run("entirely bogus entry disables the whole server silently otherwise", func(t *testing.T) {
+		cfg := testConfig(t)
+		cfg.Toolsets = []string{"bogus_nonexistent_toolset"}
+
+		_, _, err := Assemble(cfg, "test-version")
+		if err == nil {
+			t.Fatal("expected Assemble to reject a wholly unrecognized ADO_TOOLSETS value, got no error (server would silently expose zero tools)")
+		}
+	})
+
+	t.Run("valid names and \"all\" are accepted", func(t *testing.T) {
+		cfg := testConfig(t)
+		cfg.Toolsets = []string{"core", "wit", "notes", "sevenpace"}
+
+		srv, cleanup, err := Assemble(cfg, "test-version")
+		if err != nil {
+			t.Fatalf("Assemble: %v", err)
+		}
+		defer cleanup()
+		if srv == nil {
+			t.Fatal("Assemble returned a nil server")
+		}
+
+		cfg2 := testConfig(t)
+		cfg2.Toolsets = []string{"all"}
+		_, cleanup2, err := Assemble(cfg2, "test-version")
+		if err != nil {
+			t.Fatalf("Assemble with toolsets=[\"all\"]: %v", err)
+		}
+		defer cleanup2()
+	})
 }
 
 func TestOpenJournal_OpensSuccessfully(t *testing.T) {

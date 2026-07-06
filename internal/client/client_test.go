@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -194,6 +195,35 @@ func TestDo_CachesGETWithinTTL(t *testing.T) {
 	}
 }
 
+// TestDo_RespCacheBoundedWithoutWrites guards against unbounded growth of
+// respCache on a long-running, read-heavy client: a large number of distinct
+// GET URLs (e.g. many different work items, PRs, or projects), each hit
+// once, with no intervening write to trigger the existing full-clear
+// invalidation. TTL expiry alone does not sweep entries whose key is never
+// read again, so without a size cap the map would grow without bound.
+func TestDo_RespCacheBoundedWithoutWrites(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"), WithCacheTTL(time.Minute))
+
+	const n = maxRespCacheEntries * 3
+	for i := range n {
+		var out map[string]any
+		if err := c.GetJSON(context.Background(), fmt.Sprintf("/item/%d", i), nil, &out); err != nil {
+			t.Fatalf("GET %d: %v", i, err)
+		}
+	}
+
+	count := 0
+	c.respCache.Range(func(_, _ any) bool { count++; return true })
+	if count > maxRespCacheEntries {
+		t.Errorf("respCache grew to %d entries after %d distinct GETs with no writes; expected it capped at %d", count, n, maxRespCacheEntries)
+	}
+}
+
 func TestDo_WriteInvalidatesCache(t *testing.T) {
 	var gets int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -345,6 +375,68 @@ func TestDo_DoesNotRetryNonVersion400(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("non-version 400 must not retry; got %d calls", calls)
+	}
+}
+
+// TestDo_429NeverTriggersVersionNegotiation guards against a rate-limit
+// response (HTTP 429, as Azure DevOps sends once a caller exceeds its TSTU
+// budget) being mistaken for a version-mismatch 400. negotiateAPIVersion
+// itself never inspects the status code, so if a 429 response happened to
+// carry an "Api-Supported-Versions" header not listing our version (e.g. a
+// gateway quirk), the old code would retry with a different api-version —
+// nonsensical for a rate limit and liable to add to the load that triggered
+// it in the first place. Do now gates negotiation strictly to HTTP 400.
+func TestDo_429NeverTriggersVersionNegotiation(t *testing.T) {
+	var versions []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		versions = append(versions, r.URL.Query().Get("api-version"))
+		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Api-Supported-Versions", "5.0,6.0,7.0") // deliberately excludes 7.1
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte("rate limited"))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewPATAuthorizer("t"), WithAPIVersion("7.1"))
+	err := c.GetJSON(context.Background(), "/x", nil, &map[string]any{})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if len(versions) != 1 {
+		t.Errorf("429 must never trigger version-negotiation retry; got request sequence %v", versions)
+	}
+}
+
+// TestDo_APIError429PreservesRetryAfter guards against silently discarding
+// the "Retry-After" header on a rate-limited (429) response. Azure DevOps
+// tells callers exactly how long to wait before retrying; without surfacing
+// it, an LLM driving this MCP server sees only an opaque "HTTP 429" failure
+// with no indication of how long to back off.
+func TestDo_APIError429PreservesRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte("TF400733: The request has been canceled: Request was blocked due to exceeding usage of resource CoreApi in namespace 00000000-0000-0000-0000-000000000000."))
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL, NewBearerAuthorizer("t"))
+	err := c.GetJSON(context.Background(), "/x", nil, &map[string]any{})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error is not *APIError: %v", err)
+	}
+	if apiErr.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("status = %d", apiErr.StatusCode)
+	}
+	if apiErr.RetryAfter != "30" {
+		t.Errorf("RetryAfter = %q, want %q", apiErr.RetryAfter, "30")
+	}
+	if !strings.Contains(err.Error(), "Retry-After: 30") {
+		t.Errorf("Error() does not surface Retry-After: %q", err.Error())
 	}
 }
 

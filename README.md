@@ -153,7 +153,7 @@ The repo ships a committed [`.mcp.json`](.mcp.json) that runs the server straigh
 <details>
 <summary>All 34 toolsets</summary>
 
-Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses the toolset name `sevenpace`.
+Pass any subset to `ADO_TOOLSETS` (e.g. `ADO_TOOLSETS=core,wit,git`). 7pace uses the toolset name `sevenpace`. An unrecognized name fails startup with an error listing the valid names, rather than silently registering fewer tools than expected.
 
 | Toolset        | Host           | Covers                                                            |
 | -------------- | -------------- | ---------------------------------------------------------------- |

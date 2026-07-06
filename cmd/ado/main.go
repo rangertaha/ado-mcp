@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -91,7 +92,18 @@ func runMCP(ctx context.Context, _ *cli.Command) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	return srv.Run(ctx, &mcp.StdioTransport{})
+	if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil {
+		// A canceled context here means the SIGINT/SIGTERM handler above
+		// fired: that is the normal way an MCP client/host stops this stdio
+		// subprocess, not a failure. Treat it as a clean shutdown so main()
+		// doesn't print a spurious error and exit 1 on every ordinary stop.
+		if errors.Is(err, context.Canceled) {
+			log.Printf("ado-mcp: shutting down")
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // testCommand verifies connectivity and credentials against Azure DevOps.

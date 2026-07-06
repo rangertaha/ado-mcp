@@ -7,8 +7,11 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
+	"sort"
+	"strings"
 
 	"github.com/rangertaha/ado-mcp/internal/ado"
 	"github.com/rangertaha/ado-mcp/internal/ado/advsec"
@@ -55,6 +58,10 @@ import (
 // the notes store, and prompts) and returns it with a cleanup function.
 // version is reported to clients.
 func Assemble(cfg *config.Config, version string) (*server.Server, func(), error) {
+	if err := validateToolsets(cfg.Toolsets); err != nil {
+		return nil, nil, err
+	}
+
 	clients, err := ado.NewClients(cfg.OrgURL, cfg.PAT, client.WithCacheTTL(cfg.CacheTTL))
 	if err != nil {
 		return nil, nil, err
@@ -155,4 +162,59 @@ func toolsets() []server.Toolset {
 		{Name: favorites.Name, Register: favorites.Register},
 		{Name: deliveryplans.Name, Register: deliveryplans.Register},
 	}
+}
+
+// validateToolsets checks every name in toolsets (as configured via
+// ADO_TOOLSETS) against the known toolset names, returning an error listing
+// any that are unrecognized.
+//
+// Without this check, a misspelled or nonexistent name (e.g. "cor" instead of
+// "core", or a name that matches nothing at all) is silently accepted:
+// ToolsetEnabled simply never matches it, so it contributes zero tools with
+// no diagnostic. In the worst case a config value that matches no known
+// toolset at all (and isn't "all") causes AllToolsets to report false, so
+// *every* toolset - Azure DevOps, notes, and 7pace alike - is skipped and the
+// server starts "successfully" exposing zero tools. That is silent enough to
+// look like a working configuration, so it is validated eagerly at startup
+// instead.
+func validateToolsets(toolsets []string) error {
+	valid := validToolsetNames()
+	var unknown []string
+	for _, t := range toolsets {
+		if t == "all" {
+			continue
+		}
+		if !valid[t] {
+			unknown = append(unknown, t)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s: unrecognized toolset name(s): %s (valid names: %s, or \"all\")",
+		config.EnvToolsets, strings.Join(unknown, ", "), strings.Join(sortedToolsetNames(valid), ", "))
+}
+
+// validToolsetNames returns every toolset name ToolsetEnabled can match,
+// including the notes and 7pace toolsets registered outside the ado
+// subpackage loop in toolsets().
+func validToolsetNames() map[string]bool {
+	names := make(map[string]bool, len(toolsets())+2)
+	for _, ts := range toolsets() {
+		names[ts.Name] = true
+	}
+	names[notes.Name] = true
+	names[sevenpace.Name] = true
+	return names
+}
+
+// sortedToolsetNames returns the keys of a toolset name set, sorted, for
+// stable and readable error messages.
+func sortedToolsetNames(names map[string]bool) []string {
+	out := make([]string, 0, len(names))
+	for n := range names {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }

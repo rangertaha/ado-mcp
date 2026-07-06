@@ -78,7 +78,24 @@ type Client struct {
 	// its invalidation undone by that GET re-populating the cache with data
 	// fetched before the write.
 	respCacheGen atomic.Int64
+
+	// respCacheSize approximates respCache's entry count. TTL expiry alone
+	// only removes an entry when its exact key is read again after
+	// expiring (see the do method); a key requested once and never again
+	// (e.g. a one-off work item lookup) would otherwise sit in the map
+	// forever on a long-running, read-heavy process, since nothing else
+	// sweeps it. Once the count reaches maxRespCacheEntries, the whole
+	// cache is wiped, the same blunt strategy already used for write
+	// invalidation, rather than tracking per-entry recency.
+	respCacheSize atomic.Int64
 }
+
+// maxRespCacheEntries bounds respCache's size between write-triggered
+// clears. This is a performance cache backed by a short TTL, not a
+// correctness-critical store, so a periodic full wipe is sufficient and far
+// simpler than an LRU: it trades a small amount of redundant re-fetching for
+// a hard cap on memory use.
+const maxRespCacheEntries = 2000
 
 // Option configures a Client.
 type Option func(*Client)
@@ -201,8 +218,14 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 		return out, err
 	}
 
-	if out.StatusCode < 200 || out.StatusCode >= 300 {
-		// One-shot api-version negotiation on a version-mismatch 400.
+	// One-shot api-version negotiation on a version-mismatch 400. Gated
+	// strictly to 400: other failure statuses (e.g. 429 rate-limiting, 403,
+	// 5xx) are never version problems, and blindly probing negotiateAPIVersion
+	// on them risks a spurious retry — notably on a 429, retrying at all
+	// (let alone with a different api-version, which cannot fix a rate limit)
+	// would ignore the server's Retry-After guidance and add to the load that
+	// triggered the limit in the first place.
+	if out.StatusCode == http.StatusBadRequest {
 		if alt := negotiateAPIVersion(c.effectiveVersion(req), out.Header, body); alt != "" && versionRetryable(req) {
 			req.APIVersion = alt
 			out, body, httpReq, err = c.do(ctx, req)
@@ -216,7 +239,7 @@ func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	}
 
 	if out.StatusCode < 200 || out.StatusCode >= 300 {
-		return out, parseAPIError(req.Method, httpReq.URL, out.StatusCode, body)
+		return out, parseAPIError(req.Method, httpReq.URL, out.StatusCode, out.Header, body)
 	}
 
 	// Raw (non-JSON) responses, e.g. build logs, are captured verbatim.
@@ -280,6 +303,7 @@ func (c *Client) do(ctx context.Context, req Request) (*Response, []byte, *http.
 	if c.cacheTTL > 0 && req.Method != http.MethodGet && success {
 		c.respCacheGen.Add(1)
 		c.respCache.Clear()
+		c.respCacheSize.Store(0)
 	}
 
 	body, err := io.ReadAll(resp.Body)
@@ -298,6 +322,10 @@ func (c *Client) do(ctx context.Context, req Request) (*Response, []byte, *http.
 	// reads for the rest of the TTL.
 	if cacheable && success && c.respCacheGen.Load() == startGen {
 		c.respCache.Store(key, cacheEntry{resp: out, body: body, expires: time.Now().Add(c.cacheTTL)})
+		if c.respCacheSize.Add(1) >= maxRespCacheEntries {
+			c.respCache.Clear()
+			c.respCacheSize.Store(0)
+		}
 	}
 
 	return out, body, httpReq, nil

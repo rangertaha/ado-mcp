@@ -12,6 +12,8 @@ jobs:
   build-test:
     name: build & test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -34,10 +36,39 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test -race ./...
+        run: go test -race -coverprofile=coverage.out ./...
 
       - name: Build
         run: go build ./...
+
+      - name: Update coverage badge
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          pct=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
+          color=$(awk -v p="$pct" 'BEGIN {
+            if (p >= 90) print "brightgreen";
+            else if (p >= 80) print "green";
+            else if (p >= 70) print "yellowgreen";
+            else if (p >= 60) print "yellow";
+            else if (p >= 50) print "orange";
+            else print "red";
+          }')
+          mkdir -p .github/badges
+          cat > .github/badges/coverage.json <<EOF
+          {
+            "schemaVersion": 1,
+            "label": "coverage",
+            "message": "${pct}%",
+            "color": "${color}"
+          }
+          EOF
+          if ! git diff --quiet -- .github/badges/coverage.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add .github/badges/coverage.json
+            git commit -m "chore(ci): update coverage badge [skip ci]"
+            git push
+          fi
 
   lint:
     name: golangci-lint

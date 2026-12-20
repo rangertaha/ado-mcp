@@ -165,6 +165,29 @@ func TestStore_ListFilter_UserEscapesLikeWildcards(t *testing.T) {
 	}
 }
 
+// The user filter matches whole identities in the comma-separated list, not
+// substrings of them: "bo" must not match a note whose only user is "bob".
+func TestStore_ListFilter_UserMatchesWholeIdentity(t *testing.T) {
+	s := openTemp(t)
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "a", Users: "bob"})
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "b", Users: "ada, bo"})
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "c", Users: "bo ,cy"})
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "d", Users: "bo"})
+	_, _ = s.Add(&Note{Date: "2026-06-29", Summary: "e", Users: "abo,bobo"})
+
+	out, err := s.List(ListFilter{User: "bo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, n := range out {
+		got[n.Summary] = true
+	}
+	if len(out) != 3 || !got["b"] || !got["c"] || !got["d"] {
+		t.Errorf("user filter bo = %+v, want notes b, c and d only", out)
+	}
+}
+
 func TestStore_Update(t *testing.T) {
 	s := openTemp(t)
 	n, _ := s.Add(&Note{Date: "2026-06-29", Summary: "work", Project: "Core"})

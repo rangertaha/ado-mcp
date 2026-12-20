@@ -109,7 +109,7 @@ type ListFilter struct {
 	Version string
 	Repo    string
 	Branch  string
-	User    string // matches within the comma-separated Users list
+	User    string // matches one entry of the comma-separated Users list
 	Search  string // substring match over summary or body
 	Limit   int    // max rows (default 200)
 }
@@ -145,7 +145,7 @@ func (s *Store) scope(f ListFilter) *gorm.DB {
 		q = q.Where("branch = ?", f.Branch)
 	}
 	if f.User != "" {
-		q = q.Where("users LIKE ? ESCAPE '\\'", "%"+escapeLike(f.User)+"%")
+		q = q.Where("users LIKE ? ESCAPE '\\'", "%"+escapeLike(strings.TrimSpace(f.User))+"%")
 	}
 	if f.Search != "" {
 		like := "%" + escapeLike(f.Search) + "%"
@@ -168,11 +168,40 @@ func (s *Store) List(f ListFilter) ([]Note, error) {
 	if limit <= 0 {
 		limit = 200
 	}
-	var out []Note
-	if err := s.scope(f).Order("date desc, id desc").Limit(limit).Find(&out).Error; err != nil {
+	q := s.scope(f).Order("date desc, id desc")
+	if f.User == "" {
+		var out []Note
+		if err := q.Limit(limit).Find(&out).Error; err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	// The LIKE in scope only narrows the rows to those whose users list
+	// contains the identity as a substring; keep the ones that list it as a
+	// whole entry ("bo" is not "bob"), then apply the limit.
+	var rows []Note
+	if err := q.Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	out := []Note{}
+	for _, n := range rows {
+		if hasUser(n.Users, f.User) && len(out) < limit {
+			out = append(out, n)
+		}
+	}
 	return out, nil
+}
+
+// hasUser reports whether the comma-separated users list holds user as one of
+// its entries, ignoring the whitespace around each entry.
+func hasUser(users, user string) bool {
+	user = strings.TrimSpace(user)
+	for _, u := range strings.Split(users, ",") {
+		if strings.TrimSpace(u) == user {
+			return true
+		}
+	}
+	return false
 }
 
 // valueColumns maps the field names accepted by ListValues to their

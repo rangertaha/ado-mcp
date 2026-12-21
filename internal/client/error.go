@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // APIError is a structured error returned for any non-2xx HTTP response. It
@@ -75,6 +76,10 @@ func parseAPIError(method string, u *url.URL, status int, header http.Header, bo
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	// Back up to a rune boundary so the cut never splits a multi-byte character.
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "…"
 }

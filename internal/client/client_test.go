@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestDo_GETDecodesAndAddsAPIVersion(t *testing.T) {
@@ -711,5 +712,12 @@ func TestPostJSONPatch_SendsJSONPatchContentType(t *testing.T) {
 	}
 	if out.ID != 123 {
 		t.Errorf("id = %d", out.ID)
+	}
+}
+
+func TestTruncateKeepsValidUTF8(t *testing.T) {
+	got := truncate("aé", 2) // 'é' is two bytes; a cut at byte 2 splits it
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncate produced invalid UTF-8: %q", got)
 	}
 }

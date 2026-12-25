@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main, master]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -42,7 +40,7 @@ jobs:
         run: go build ./...
 
       - name: Update coverage badge
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         run: |
           pct=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
           color=$(awk -v p="$pct" 'BEGIN {

@@ -611,7 +611,7 @@ make lint        # golangci-lint
 make all         # fmt-check + vet + lint + test + build
 ```
 
-Releases are tag-triggered (GoReleaser via CI); `make next`/`make bump` compute and tag the next version from conventional commits. See the [docs site's Development page](https://rangertaha.github.io/ado-mcp/development/) for the full releasing workflow.
+Releases are started by hand on a version tag (GoReleaser via CI); `make next`/`make bump` compute and tag the next version from conventional commits. See the [docs site's Development page](https://rangertaha.github.io/ado-mcp/development/) for the full releasing workflow.
 
 ### Smoke-testing the protocol
 
